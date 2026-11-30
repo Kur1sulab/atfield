@@ -140,6 +140,7 @@ func (s *Server) routes() {
 
 	// 主体数据
 	m.HandleFunc("GET /api/overview", s.handleOverview)
+	m.HandleFunc("GET /api/barrier", s.handleBarrier)
 	// /api/views：视图层聚合（Go 新增，Python 无）。见 views_api.go 顶部说明。
 	m.HandleFunc("GET /api/views", s.handleViews)
 	m.HandleFunc("GET /api/events", s.handleEvents)

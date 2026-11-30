@@ -78,14 +78,18 @@ type Card struct {
 }
 
 var sensitiveAssignment = regexp.MustCompile(`(?i)(password|passwd|token|secret|api[_-]?key|authorization|cookie|credential)(\s*[:=]\s*)[^\s,;]+`)
-var sensitiveBearer = regexp.MustCompile(`(?i)(?:\bauthorization\s*[:=]\s*)?\bBearer\s+[^\s,;]+`)
+var sensitiveHeader = regexp.MustCompile(`(?i)\b(authorization|cookie)\s*[:=]\s*(?:Bearer\s+)?[^\r\n,;]+`)
+var sensitiveBearer = regexp.MustCompile(`(?i)\bBearer\s+[^\s,;]+`)
 
 // SafeText removes credential-shaped values before a string can enter a card.
 // Card construction otherwise uses only controlled metadata, but this guard is
 // also applied to probe errors because platform tools may return arbitrary text.
 func SafeText(s string) string {
-	// Mask bearer credentials first: the generic assignment pattern would see
-	// only the word "Bearer" as the value and leave the actual token behind.
+	// Mask complete authorization/cookie headers first. Header values can contain
+	// spaces after an already-redacted marker; masking only the first token would
+	// leave the remainder of the credential in a probe error.
+	s = sensitiveHeader.ReplaceAllString(s, "[redacted]")
+	// Mask bearer credentials in free-form text as well.
 	s = sensitiveBearer.ReplaceAllString(s, "Bearer [redacted]")
 	s = sensitiveAssignment.ReplaceAllString(s, `$1$2[redacted]`)
 	s = strings.Map(func(r rune) rune {
