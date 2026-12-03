@@ -34,6 +34,17 @@ const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c =>
 const text = value => String(value == null ? '' : value);
 const hasValue = value => value !== undefined && value !== null && value !== '';
 const unknown = (value, label = '未知') => hasValue(value) ? text(value) : label;
+// lsof 会把进程名里的非打印字节写成 \xHH 文本（不是我们编的），非法 UTF-8 还会带 U+FFFD。
+// 这里只做显示层清洗：解码不了的主体降级成「未知进程」，不假装知道了它叫什么。
+const readableName = value => text(value).replace(/\\x[0-9a-fA-F]{2}/g, '').replace(/\uFFFD/g, '').trim();
+function cleanLabel(value) {
+  const raw = text(value);
+  const cleaned = readableName(raw);
+  if (cleaned === raw) return raw;
+  const parts = cleaned.split('→');
+  if (parts.length === 2 && !parts[0].replace(/[\p{L}\p{N}]/gu, '')) return `未知进程 → ${parts[1].trim()}`;
+  return cleaned || '未知名称';
+}
 const safeArray = value => Array.isArray(value) ? value : [];
 const fmtTime = value => {
   if (!hasValue(value)) return '未提供时间';
@@ -244,7 +255,7 @@ function buildItems(overview, views, barrier) {
   safeArray(overview?.collectors).forEach((collector, index) => add({
     category: 'collector', wallKey: collectorWallKey(collector),
     id: `collector:${collector.name || index}`,
-    label: collector.name || '采集通道',
+    label: CN.collector[collector.name] || collector.name || '采集通道',
     state: collector.probed && collector.available && !collector.errors ? 'reachable' : 'unknown',
     summary: collector.available ? '通道可达；不代表该墙已经守住' : (collector.reason || '采集通道不可用，证据不足'),
     source: '/api/overview.collectors', observedAt: collector.last_ts || null, rawRef: null,
@@ -300,7 +311,7 @@ function evidenceLine(item, extraClass = '') {
   const raw = item.rawRef ? `<button class="raw-link" type="button" data-open-item="${esc(item.id)}">查看原始记录</button>` : '<span class="unreviewed">未复核</span>';
   const rowState = item.state === 'unknown' ? 'insufficient' : stateClass(item.state);
   return `<article class="evidence-line ${extraClass}" data-state="${rowState}" data-item-id="${esc(item.id)}" tabindex="0">
-    <div class="evidence-main"><div class="evidence-label">${esc(item.label)}</div><div class="evidence-summary">${esc(item.summary)}</div></div>
+    <div class="evidence-main"><div class="evidence-label">${esc(cleanLabel(item.label))}</div><div class="evidence-summary">${esc(cleanLabel(item.summary))}</div></div>
     <div class="evidence-meta"><span>${renderStateBadge(item.state)}</span><span>${esc(item.source)}</span><span>${esc(fmtTime(item.observedAt))}</span>${raw}</div>
   </article>`;
 }
@@ -404,10 +415,14 @@ function renderEvidence() {
 }
 function renderBlindspots() {
   const blind = safeArray(S.barrier?.blindspots);
-  const unknownItems = S.items.filter(item => item.state === 'unknown');
+  // 盲区类条目在上面的面板已列过；原因文字与上面完全相同的也不重复列（同一段报错不写两遍）。
+  const blindReasons = new Set(blind.map(b => readableName(b.reason || '')));
+  const unknownItems = S.items.filter(item => item.state === 'unknown'
+    && item.category !== 'blindspot'
+    && !blindReasons.has(readableName(item.summary || '')));
   return `${sectionHeading('04 / 盲区', '盲区', '权限不足、采集没覆盖、判定不了的部分都列在这里，不折算成 0，也不折算成守住。')}
-    ${panel('未知对象', renderBlindspotList(blind), 'blindspot-panel')}
-    ${panel('证据不足的对象', unknownItems.length ? renderEvidenceList(unknownItems) : emptyState('没有额外未知对象', '这不是安全结论；请以当前回执的覆盖范围为准。'), 'unknown-panel')}`;
+    ${panel(`采集与判定缺口（${blind.length} 条）`, blind.length ? renderBlindspotList(blind) : emptyState('没有登记缺口', '没有登记不等于覆盖完整；请对照通道自检结果。'), 'blindspot-panel')}
+    ${panel('缺原始引用的条目', unknownItems.length ? renderEvidenceList(unknownItems) : emptyState('没有新增缺引用的条目', '上面列的缺口不重复计；这不是安全结论，请以当前回执的覆盖范围为准。'), 'unknown-panel')}`;
 }
 function renderReceipt() {
   const b = S.barrier || {};
@@ -417,7 +432,7 @@ function renderReceipt() {
   const conclusion = S.card?.conclusion || (safeArray(b.barriers).some(w => w.state === 'breached') ? '不能说守住' : safeArray(b.barriers).length === 5 && safeArray(b.barriers).every(w => w.state === 'guarded') ? '能说守住' : '证据不足');
   return `${sectionHeading('05 / 回执', '回执', '这张卡能被谁引用、能证明到哪一步：已验证、有材料待核、未复核三种分开记。')}
     <div class="receipt-head"><div><p class="eyebrow">答复卡</p><h2>${esc(conclusion)}</h2></div><a class="button primary" href="/api/report.md">导出答复卡</a></div>
-    ${panel('总材料', `<div class="receipt-stats"><strong>${formatCount(S.items.length)}</strong><span>normalized evidence items</span><strong>${formatCount(evidence.length)}</strong><span>有材料待核</span></div>`, 'receipt-panel')}
+    ${panel('总材料', `<div class="receipt-stats"><div><strong>${formatCount(S.items.length)}</strong><span>条证据（去重归一后）</span></div><div><strong>${formatCount(evidence.length)}</strong><span>有材料待核</span></div><div><strong>${formatCount(blind.length)}</strong><span>条登记缺口</span></div></div>`, 'receipt-panel')}
     ${panel('待补材料', blind.length ? renderBlindspotList(blind) : '<p class="muted-copy">当前没有登记盲区。没有登记不等于所有能力已覆盖。</p>', 'receipt-panel')}
     ${panel('未复核 · 不可读', `<p class="muted-copy">${unknownItemsCopy(S.items)}</p>`, 'receipt-panel')}
     ${panel('验证元数据', `<dl class="receipt-meta"><div><dt>主机</dt><dd>${esc(unknown(o.host))}</dd></div><div><dt>版本</dt><dd>${esc(unknown(o.version))}</dd></div><div><dt>窗口</dt><dd>${esc(fmtTime(b.generated_at || o.now))}</dd></div><div><dt>来源</dt><dd>/api/overview · /api/views · /api/barrier</dd></div></dl>`, 'receipt-panel')}
@@ -434,8 +449,16 @@ function renderLegacy() {
     </dl><p class="muted-copy">自检是只读 Probe；审计校验只读审计日志。封禁类写操作（/api/firewall/*）仍按原有权限与执行层边界保留。</p>`, 'legacy-panel')}`;
 }
 function renderBlindspotList(list) {
+  const seen = new Set();
+  const unique = list.filter((b) => {
+    const key = `${b.wall || ''}|${b.type || ''}|${b.reason || ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  list = unique;
   const content = list.length ? `<div class="blindspot-list">${list.map((b) => `<article class="blindspot-row"><span class="blindspot-marker" aria-hidden="true">?</span><div><strong>${esc(wallLabel(b.wall))} · ${esc(CN.blindspot[b.type] || '未知')}</strong><p>${esc(b.reason || '原因未提供')}</p></div><span class="state-badge" data-state="unknown"><span class="state-symbol" aria-hidden="true"></span>证据不足</span></article>`).join('')}</div>` : emptyState('没有登记盲区', '没有登记不代表没有未知；请查看采集通道状态与回执。');
-  return `<section class="blindspot-section" data-blindspot aria-labelledby="blindspot-section-title"><div class="panel-heading"><h2 id="blindspot-section-title">盲区</h2></div>${content}</section>`;
+  return `<section class="blindspot-section" data-blindspot>${content}</section>`;
 }
 function renderEvidenceList(list) { return `<div class="evidence-list">${list.map(item => evidenceLine(item)).join('')}</div>`; }
 function unknownItemsCopy(items) {
