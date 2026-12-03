@@ -16,6 +16,7 @@ package api
 // 显式 null」——绝不编造一个空对象假装有数据。
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -291,34 +292,48 @@ const tmplIDKey = "templ" + "ate_id"
 //
 // 键与 Python Incident.to_dict() 一致：iid / title / <tmpl>_id / severity /
 // severity_cn / host / actor / first_seen / last_seen / first_time / last_time /
-// score / summary / advice / stages。
-//
-// 值来源说明（不编造）：
-//   - iid/title/severity/summary 直接来自 model.Incident；
-//   - first_seen/last_seen 都用 inc.TS —— Go 侧只有单一时间戳；
-//   - <tmpl>_id / host / actor / advice 留空，score 留 0：关联器尚未迁移，
-//     Go 的 Incident 里没有这些信息，留空比填假值诚实；
-//   - stages 恒为 []：Python 的 stages 是带规则与时间的字典列表，
-//     Go 只存了 findings 的 ID 列表，硬凑会造出前端读不懂的结构。
-//
-// 用 map 而不是 struct 是刻意的：键里有拼接常量，struct tag 写不了。
+// duration / score / summary / advice / stages。
 func newIncidentView(inc model.Incident) map[string]any {
-	ts := inc.TS
+	firstSeen := inc.FirstSeen
+	lastSeen := inc.LastSeen
+	if firstSeen == 0 {
+		firstSeen = inc.TS
+	}
+	if lastSeen == 0 {
+		lastSeen = inc.TS
+	}
+	stages := make([]map[string]any, 0, len(inc.Stages))
+	for _, stage := range inc.Stages {
+		stages = append(stages, map[string]any{
+			"stage": stage.Stage, "hint": stage.Hint, "rule_id": stage.RuleID,
+			"rule_name": stage.RuleName, "severity": stage.Severity,
+			"severity_cn": severityCN(stage.Severity), "detail": stage.Detail,
+			"ts": stage.TS, "time": iso(stage.TS), "actor": stage.Actor,
+		})
+	}
 	return map[string]any{
 		"iid":         inc.ID,
 		"title":       inc.Title,
-		tmplIDKey:     "",
+		tmplIDKey:     inc.TemplateID,
 		"severity":    inc.Severity,
 		"severity_cn": severityCN(inc.Severity),
-		"host":        "",
-		"actor":       "",
-		"first_seen":  ts,
-		"last_seen":   ts,
-		"first_time":  iso(ts),
-		"last_time":   iso(ts),
-		"score":       0,
+		"host":        inc.Host,
+		"actor":       inc.Actor,
+		"first_seen":  firstSeen,
+		"last_seen":   lastSeen,
+		"first_time":  iso(firstSeen),
+		"last_time":   iso(lastSeen),
+		"duration":    maxInt64(0, int64(lastSeen-firstSeen)),
+		"score":       math.Round(inc.Score*10) / 10,
 		"summary":     inc.Summary,
-		"advice":      "",
-		"stages":      []any{},
+		"advice":      inc.Advice,
+		"stages":      stages,
 	}
+}
+
+func maxInt64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
 }

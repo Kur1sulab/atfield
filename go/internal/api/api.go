@@ -69,6 +69,8 @@ type Config struct {
 	Audit *store.AuditLog
 	// Engine 检测引擎；nil 时 /api/rules 返回空目录。
 	Engine *detect.Engine
+	// Correlator 攻击链关联器；nil 时由 API 创建默认关联器（窗口 1200 秒）。
+	Correlator *detect.Correlator
 	// Web 静态资源 handler（internal/webui.Handler()）；nil 时非 API 路径一律 404。
 	Web http.Handler
 	// Enforcer 封禁执行层；nil 时 /api/firewall 返回 available=false。
@@ -108,6 +110,11 @@ func New(cfg Config) *Server {
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.Correlator == nil {
+		cfg.Correlator = detect.NewCorrelator(detect.CorrelatorConfig{
+			Now: func() float64 { return float64(cfg.Now().UnixNano()) / 1e9 },
+		})
 	}
 	if cfg.Host == "" {
 		if h, err := os.Hostname(); err == nil {

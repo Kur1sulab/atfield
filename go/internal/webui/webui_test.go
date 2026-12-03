@@ -9,6 +9,7 @@ package webui
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -70,6 +71,47 @@ func TestIndexHTMLReadable(t *testing.T) {
 	for _, want := range []string{"<html", "app.js", "style.css"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("index.html 缺少 %q", want)
+		}
+	}
+}
+
+func TestUnavailableActionsAreActuallyDisabled(t *testing.T) {
+	s := string(IndexHTML())
+	for _, id := range []string{"btn-selftest", "btn-report"} {
+		start := strings.Index(s, `id="`+id+`"`)
+		if start < 0 {
+			t.Fatalf("index.html 缺少按钮 %s", id)
+		}
+		end := strings.IndexByte(s[start:], '>')
+		if end < 0 {
+			t.Fatalf("按钮 %s 没有完整标签", id)
+		}
+		tag := s[start : start+end]
+		if !strings.Contains(tag, " disabled") {
+			t.Fatalf("按钮 %s 只写了不可用文案，没有真实 disabled 属性: %s>", id, tag)
+		}
+	}
+}
+
+func TestFrontendKeepsEvidenceAndUnknownStatesExplicit(t *testing.T) {
+	b, err := fs.ReadFile(Files(), "app.js")
+	if err != nil {
+		t.Fatalf("读取 app.js 失败: %v", err)
+	}
+	s := string(b)
+	// app.js 是 go:embed 的静态资源，Go 无法执行 JS；这里断言映射表达式而非渲染结果。
+	for _, want := range []string{
+		"const evidenceDisplayLimit = 50;",
+		"limit=${evidenceDisplayLimit}",
+		"data-state=\"empty\"",
+		"item.state === 'unknown' ? 'insufficient' : stateClass(item.state)",
+		"slice(0, evidenceDisplayLimit)",
+		"hasValue(b.conclusion) ? text(b.conclusion) : '证据不足'",
+		"renderCardEvidence(b)",
+		"data-blindspot",
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("app.js 缺少前端证据契约 %q", want)
 		}
 	}
 }

@@ -41,6 +41,12 @@ type Event struct {
 	Subject  map[string]any `json:"subject,omitempty"`
 	Raw      map[string]any `json:"raw,omitempty"`
 	EID      string         `json:"eid"`
+
+	// Provenance is attached when an event is read from the append-only JSONL
+	// store. It is deliberately not persisted inside the event schema: the
+	// source file and physical line belong to this local evidence copy.
+	SourceFile string `json:"-"`
+	SourceLine int    `json:"-"`
 }
 
 // NewEvent 构造事件并补默认值（时间、严重度归一、事件 ID）。
@@ -95,14 +101,35 @@ type Finding struct {
 	TS      float64  `json:"ts,omitempty"`
 }
 
+// IncidentStage 是攻击链模板中被匹配的一步。
+type IncidentStage struct {
+	Stage     string  `json:"stage"`
+	Hint      string  `json:"hint"`
+	RuleID    string  `json:"rule_id,omitempty"`
+	RuleName  string  `json:"rule_name,omitempty"`
+	Severity  string  `json:"severity,omitempty"`
+	Detail    string  `json:"detail,omitempty"`
+	TS        float64 `json:"ts"`
+	Actor     string  `json:"actor,omitempty"`
+	FindingID string  `json:"finding_id,omitempty"`
+}
+
 // Incident 由多条 Finding 关联出来的事件（攻击链）。
 type Incident struct {
-	ID       string   `json:"id"`
-	Title    string   `json:"title"`
-	Severity string   `json:"severity"`
-	TS       float64  `json:"ts"`
-	Findings []string `json:"findings,omitempty"`
-	Summary  string   `json:"summary,omitempty"`
+	ID         string          `json:"id"`
+	TemplateID string          `json:"template_id,omitempty"`
+	Title      string          `json:"title"`
+	Severity   string          `json:"severity"`
+	TS         float64         `json:"ts"`
+	Findings   []string        `json:"findings,omitempty"`
+	Summary    string          `json:"summary,omitempty"`
+	Advice     string          `json:"advice,omitempty"`
+	Stages     []IncidentStage `json:"stages,omitempty"`
+	Host       string          `json:"host,omitempty"`
+	Actor      string          `json:"actor,omitempty"`
+	FirstSeen  float64         `json:"first_seen,omitempty"`
+	LastSeen   float64         `json:"last_seen,omitempty"`
+	Score      float64         `json:"score,omitempty"`
 }
 
 func shortID() string {

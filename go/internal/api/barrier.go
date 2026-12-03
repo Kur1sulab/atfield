@@ -49,9 +49,22 @@ func (s *Server) handleBarrier(w http.ResponseWriter, r *http.Request) {
 			"desc":  wall.Reason,
 		})
 	}
+	// Keep the legacy barriers projection for the existing map while exposing
+	// the complete Card at the same endpoint. The UI and CLI now read the same
+	// conclusion, evidence, blindspots, and next-step receipt.
 	writeJSON(w, http.StatusOK, map[string]any{
-		"barriers":     barriers,
-		"blindspots":   card.Blindspots,
-		"generated_at": card.GeneratedAt,
+		"ok":               true,
+		"inquiry_id":       card.InquiryID,
+		"host":             card.Host,
+		"platform":         card.Platform,
+		"generated_at":     card.GeneratedAt,
+		"conclusion":       card.Conclusion,
+		"sentence":         card.Sentence,
+		"walls":            card.Walls,
+		"evidence":         card.Evidence,
+		"evidence_summary": card.EvidenceSummary,
+		"next_steps":       card.NextSteps,
+		"barriers":         barriers,
+		"blindspots":       card.Blindspots,
 	})
 }

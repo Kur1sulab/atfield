@@ -126,6 +126,11 @@ func (s *Service) ingest(evs []model.Event) {
 		if _, _, err := s.st.AddFindings(findings); err != nil {
 			s.log.Printf("告警入库失败（%d 条）: %v", len(findings), err)
 		}
+		for _, incident := range s.correlator.Ingest(findingsToValues(findings)) {
+			if err := s.st.AddIncident(incident); err != nil {
+				s.log.Printf("攻击链入库失败: %v", err)
+			}
+		}
 	}
 	// 并入必须紧接着 observe、且在下一批事件入库之前（bridge.go:58）。
 	if merges := s.engine.TakeMerges(); len(merges) > 0 {
@@ -140,6 +145,16 @@ func (s *Service) ingest(evs []model.Event) {
 			s.log.Printf("告警并入回写失败: %v", err)
 		}
 	}
+}
+
+func findingsToValues(findings []*model.Finding) []model.Finding {
+	out := make([]model.Finding, 0, len(findings))
+	for _, finding := range findings {
+		if finding != nil {
+			out = append(out, *finding)
+		}
+	}
+	return out
 }
 
 // publishState 把采集器的自报快照写进 store state。

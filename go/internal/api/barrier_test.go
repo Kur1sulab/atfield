@@ -62,8 +62,13 @@ func TestBarrierEndpointReturnsFiveDistinctWalls(t *testing.T) {
 		}
 	}
 
-	if _, ok := body["blindspots"]; !ok {
-		t.Error("响应必须带 blindspots —— 静默的原因是一等对象，不能只给状态不给原因")
+	for _, key := range []string{
+		"inquiry_id", "host", "platform", "generated_at", "conclusion",
+		"sentence", "walls", "evidence", "evidence_summary", "next_steps",
+	} {
+		if _, ok := body[key]; !ok {
+			t.Errorf("响应缺少同一张 Card 的字段 %q: %v", key, body)
+		}
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -47,10 +46,13 @@ type Wall struct {
 // Evidence is a safe, reproducible reference to a trace. It contains no raw
 // event payload, command line, actor, address, or credential value.
 type Evidence struct {
-	Ref  string         `json:"ref"`
-	At   time.Time      `json:"at"`
-	Wall model.WallKind `json:"wall"`
-	What string         `json:"what"`
+	Ref        string         `json:"ref"`
+	EventID    string         `json:"event_id,omitempty"`
+	At         time.Time      `json:"at"`
+	Wall       model.WallKind `json:"wall"`
+	What       string         `json:"what"`
+	SourceFile string         `json:"source_file,omitempty"`
+	SourceLine int            `json:"source_line,omitempty"`
 }
 
 // Input is the only data needed to build a card.
@@ -65,16 +67,17 @@ type Input struct {
 
 // Card is both the JSON representation and the source for the Markdown receipt.
 type Card struct {
-	InquiryID   string            `json:"inquiry_id"`
-	Host        string            `json:"host"`
-	Platform    string            `json:"platform,omitempty"`
-	GeneratedAt time.Time         `json:"generated_at"`
-	Conclusion  Conclusion        `json:"conclusion"`
-	Sentence    string            `json:"sentence"`
-	Walls       []Wall            `json:"walls"`
-	Evidence    []Evidence        `json:"evidence"`
-	Blindspots  []model.Blindspot `json:"blindspots"`
-	NextSteps   []string          `json:"next_steps"`
+	InquiryID       string            `json:"inquiry_id"`
+	Host            string            `json:"host"`
+	Platform        string            `json:"platform,omitempty"`
+	GeneratedAt     time.Time         `json:"generated_at"`
+	Conclusion      Conclusion        `json:"conclusion"`
+	Sentence        string            `json:"sentence"`
+	Walls           []Wall            `json:"walls"`
+	Evidence        []Evidence        `json:"evidence"`
+	EvidenceSummary EvidenceSummary   `json:"evidence_summary"`
+	Blindspots      []model.Blindspot `json:"blindspots"`
+	NextSteps       []string          `json:"next_steps"`
 }
 
 var sensitiveAssignment = regexp.MustCompile(`(?i)(password|passwd|token|secret|api[_-]?key|authorization|cookie|credential)(\s*[:=]\s*)[^\s,;]+`)
@@ -142,7 +145,6 @@ func Build(in Input) Card {
 		Platform:    SafeText(in.Platform),
 		GeneratedAt: in.GeneratedAt,
 		Walls:       make([]Wall, 0, len(wallOrder)),
-		Evidence:    make([]Evidence, 0, len(in.Events)+len(in.Findings)),
 		Blindspots:  make([]model.Blindspot, 0, len(wallOrder)),
 		NextSteps:   []string{},
 	}
@@ -154,30 +156,42 @@ func Build(in Input) Card {
 		collectors[c.Name] = c
 	}
 
-	eventsByWall := make(map[model.WallKind][]model.Event, len(wallOrder))
+	// Record the basis for each wall before imposing any display limit. A
+	// candidate's role also determines whether it can represent its wall.
+	strongestByWall := make(map[model.WallKind]evidenceRole, len(wallOrder))
+	traceCounts := make(map[model.WallKind]int, len(wallOrder))
+	eventsByID := make(map[string]model.Event, len(in.Events))
+	candidates := make([]evidenceCandidate, 0, len(in.Events)+len(in.Findings))
+	addEvidence := func(e Evidence, role evidenceRole) {
+		candidates = append(candidates, evidenceCandidate{Evidence: e, role: role})
+		if role > strongestByWall[e.Wall] {
+			strongestByWall[e.Wall] = role
+		}
+	}
 	for _, event := range in.Events {
+		if event.EID != "" {
+			eventsByID[event.EID] = event
+		}
 		wall := EventWall(event)
-		eventsByWall[wall] = append(eventsByWall[wall], event)
-		card.Evidence = append(card.Evidence, evidenceFromEvent(event, wall))
+		// A positive check is not a trace, even at critical severity.
+		if isGuardProof(event) {
+			addEvidence(evidenceFromEvent(event, wall), evidenceGuardProof)
+			continue
+		}
+		traceCounts[wall]++
+		addEvidence(evidenceFromEvent(event, wall), traceRole(event.Severity, event.Kind))
 	}
 	for _, finding := range in.Findings {
 		if finding == nil {
 			continue
 		}
 		wall := FindingWall(*finding)
-		card.Evidence = append(card.Evidence, evidenceFromFinding(*finding, wall))
-	}
-	sort.SliceStable(card.Evidence, func(i, j int) bool { return card.Evidence[i].At.Before(card.Evidence[j].At) })
-	if len(card.Evidence) > 50 {
-		card.Evidence = card.Evidence[len(card.Evidence)-50:]
+		addEvidence(evidenceFromFinding(*finding, wall, eventsByID[finding.EventID]), traceRole(finding.Severity, finding.RuleID))
 	}
 
 	breached, uncertain := false, false
 	for _, wall := range wallOrder {
-		observed := eventsByWall[wall]
-		// 「没看见」和「看见没发生」是两件不同的事：
-		// 零信号只能推出静默，守住必须由正面校验记录证明。
-		traces, proofs := splitGuardProofs(observed)
+		basis := strongestByWall[wall]
 		blind := coverageBlindspot(wall, requiredCollectors[wall], collectors)
 		for _, b := range blind {
 			card.Blindspots = append(card.Blindspots, b)
@@ -185,19 +199,19 @@ func Build(in Input) Card {
 
 		state := model.WallStateSilent
 		reason := "没有足够观测证明该墙守住"
-		if hasBreach(traces, in.Findings, wall) {
+		if basis == evidenceBreach {
 			state = model.WallStateBreached
 			reason = "当前窗口存在可引用的穿透痕迹"
 			breached = true
-		} else if len(traces) > 0 || hasFinding(in.Findings, wall) {
+		} else if basis == evidenceTrace {
 			state = model.WallStateVolatile
-			reason = fmt.Sprintf("当前窗口记录 %d 条该墙痕迹，尚未满足穿透判据", len(traces))
+			reason = fmt.Sprintf("当前窗口记录 %d 条该墙痕迹，尚未满足穿透判据", traceCounts[wall])
 			uncertain = true
 		} else if len(blind) > 0 {
 			state = model.WallStateSilent
 			reason = "没有足够观测证明该墙守住；盲区见未知"
 			uncertain = true
-		} else if hasGuardProof(proofs) {
+		} else if basis == evidenceGuardProof {
 			state = model.WallStateGuarded
 			reason = "当前窗口有正面校验记录，未见越界痕迹"
 		} else {
@@ -219,6 +233,12 @@ func Build(in Input) Card {
 	default:
 		card.Conclusion = ConclusionCanSayGuarded
 		card.Sentence = "五堵墙均有当前窗口覆盖，未见越界痕迹；结论仅适用于已覆盖范围。"
+	}
+	card.Evidence = displayEvidence(candidates)
+	card.EvidenceSummary = EvidenceSummary{
+		Total:       len(candidates),
+		Displayed:   len(card.Evidence),
+		Undisplayed: len(candidates) - len(card.Evidence),
 	}
 	card.NextSteps = nextSteps(card)
 	return card
@@ -284,18 +304,11 @@ func permissionReason(s string) bool {
 	return false
 }
 
-func hasBreach(events []model.Event, findings []*model.Finding, wall model.WallKind) bool {
-	for _, event := range events {
-		if model.SeverityRank(event.Severity) >= model.SeverityRank("critical") || knownBreachKind(event.Kind) {
-			return true
-		}
+func traceRole(severity, kind string) evidenceRole {
+	if model.SeverityRank(severity) >= model.SeverityRank("critical") || knownBreachKind(kind) {
+		return evidenceBreach
 	}
-	for _, finding := range findings {
-		if finding != nil && FindingWall(*finding) == wall && (model.SeverityRank(finding.Severity) >= model.SeverityRank("critical") || knownBreachKind(finding.RuleID)) {
-			return true
-		}
-	}
-	return false
+	return evidenceTrace
 }
 
 func knownBreachKind(kind string) bool {
@@ -306,31 +319,6 @@ func knownBreachKind(kind string) bool {
 		}
 	}
 	return false
-}
-
-func hasFinding(findings []*model.Finding, wall model.WallKind) bool {
-	for _, finding := range findings {
-		if finding != nil && FindingWall(*finding) == wall {
-			return true
-		}
-	}
-	return false
-}
-
-// splitGuardProofs 把「痕迹」和「正面校验记录」分开。
-//
-// 一条 check_ok / verdict=ok 的事件证明的是「这条边界本轮被验过且通过」，
-// 它同时也会落进该墙的事件列表里；如果不分开，它会被当成一条痕迹
-// 直接把墙顶成 volatile，守住就永远推不出来。
-func splitGuardProofs(events []model.Event) (traces, proofs []model.Event) {
-	for _, ev := range events {
-		if isGuardProof(ev) {
-			proofs = append(proofs, ev)
-			continue
-		}
-		traces = append(traces, ev)
-	}
-	return traces, proofs
 }
 
 // isGuardProof 只认正面记录：采集器显式写下「验过且通过」。
@@ -350,9 +338,6 @@ func isGuardProof(ev model.Event) bool {
 	s, ok := v.(string)
 	return ok && strings.EqualFold(strings.TrimSpace(s), "ok")
 }
-
-// hasGuardProof 判断该墙本轮是否至少留下一条正面校验记录。
-func hasGuardProof(proofs []model.Event) bool { return len(proofs) > 0 }
 
 // EventWall maps an event to exactly one wall for the receipt.
 func EventWall(event model.Event) model.WallKind {
@@ -389,25 +374,66 @@ func FindingWall(f model.Finding) model.WallKind {
 }
 
 func evidenceFromEvent(event model.Event, wall model.WallKind) Evidence {
-	return Evidence{
-		Ref:  "event:" + SafeText(event.EID),
-		At:   time.Unix(int64(event.TS), 0),
-		Wall: wall,
-		What: fmt.Sprintf("采集器 %s 记录 %s 事件（严重度 %s）", SafeText(event.Source), SafeText(event.Kind), SafeText(event.Severity)),
+	row := Evidence{
+		Ref:     "event:" + SafeText(event.EID),
+		EventID: SafeText(event.EID),
+		At:      time.Unix(int64(event.TS), 0),
+		Wall:    wall,
+		What:    fmt.Sprintf("采集器 %s 记录 %s 事件（严重度 %s）", SafeText(event.Source), SafeText(event.Kind), SafeText(event.Severity)),
 	}
+	row.SourceFile, row.SourceLine = eventSource(event)
+	return row
 }
 
-func evidenceFromFinding(finding model.Finding, wall model.WallKind) Evidence {
+func eventSource(event model.Event) (string, int) {
+	file := SafeText(event.SourceFile)
+	line := event.SourceLine
+	if file == "" {
+		if v, ok := event.Subject["source_file"].(string); ok {
+			file = SafeText(v)
+		}
+	}
+	if line <= 0 {
+		switch v := event.Subject["source_line"].(type) {
+		case int:
+			line = v
+		case float64:
+			line = int(v)
+		}
+	}
+	return file, line
+}
+
+func evidenceFromFinding(finding model.Finding, wall model.WallKind, source model.Event) Evidence {
 	at := finding.TS
 	if at <= 0 {
 		at = finding.LastTS
 	}
-	return Evidence{
+	row := Evidence{
 		Ref:  "finding:" + SafeText(finding.ID),
 		At:   time.Unix(int64(at), 0),
 		Wall: wall,
 		What: fmt.Sprintf("规则 %s 命中（严重度 %s）", SafeText(finding.RuleID), SafeText(finding.Severity)),
 	}
+	if finding.EventID != "" && source.EID == finding.EventID {
+		row.EventID = SafeText(finding.EventID)
+		row.What += "；事件 " + row.EventID
+		row.SourceFile, row.SourceLine = eventSource(source)
+	}
+	if row.SourceFile == "" {
+		if v, ok := finding.Subject["source_file"].(string); ok {
+		row.SourceFile = SafeText(v)
+		}
+	}
+	if row.SourceLine <= 0 {
+		switch v := finding.Subject["source_line"].(type) {
+		case int:
+			row.SourceLine = v
+		case float64:
+			row.SourceLine = int(v)
+		}
+	}
+	return row
 }
 
 func nextSteps(card Card) []string {
@@ -501,14 +527,31 @@ func (c Card) Markdown() string {
 		fmt.Fprintf(&b, "- **%s**：**%s** — %s\n", WallLabel(wall.Kind), StateLabel(wall.State), SafeText(wall.Reason))
 	}
 	b.WriteString("\n## 证据\n\n")
+	summary := c.EvidenceSummary
+	fmt.Fprintf(&b, "本次输入窗口：总计 %d 条；显示 %d 条；未显示 %d 条。\n\n", summary.Total, summary.Displayed, summary.Undisplayed)
+	if summary.Undisplayed > 0 {
+		fmt.Fprintf(&b, "结论基于本次输入全量判定；清单最多展示 %d 条。每堵有记录的墙先保留一条代表引用，再优先补入符合穿透判据的记录，剩余名额取最新记录。所选条目按时间升序展示。\n\n", evidenceDisplayLimit)
+	}
 	if len(c.Evidence) == 0 {
 		b.WriteString("- 当前窗口没有可引用痕迹。\n")
 	} else {
 		for _, evidence := range c.Evidence {
-			fmt.Fprintf(&b, "- `%s` · %s · %s · %s\n", SafeText(evidence.Ref), evidence.At.Format(time.RFC3339), WallLabel(evidence.Wall), SafeText(evidence.What))
+			fmt.Fprintf(&b, "- `%s` · %s · %s · %s", SafeText(evidence.Ref), evidence.At.Format(time.RFC3339), WallLabel(evidence.Wall), SafeText(evidence.What))
+			if evidence.EventID != "" {
+				fmt.Fprintf(&b, " · 事件 id `%s`", SafeText(evidence.EventID))
+			}
+			if evidence.SourceFile != "" {
+				fmt.Fprintf(&b, " · 文件 `%s`", SafeText(evidence.SourceFile))
+				if evidence.SourceLine > 0 {
+					fmt.Fprintf(&b, " 第 %d 行", evidence.SourceLine)
+				}
+			} else if evidence.SourceLine > 0 {
+				fmt.Fprintf(&b, " · 第 %d 行", evidence.SourceLine)
+			}
+			b.WriteByte('\n')
 		}
 	}
-	b.WriteString("\n## 未知\n\n")
+	b.WriteString("\n<section data-blindspot>\n\n## 未知\n\n")
 	if len(c.Blindspots) == 0 {
 		b.WriteString("- 本次运行未登记盲区。\n")
 	} else {
@@ -516,7 +559,7 @@ func (c Card) Markdown() string {
 			fmt.Fprintf(&b, "- **%s** · %s · %s\n", WallLabel(blindspot.Wall), BlindspotTypeLabel(blindspot.Type), SafeText(blindspot.Reason))
 		}
 	}
-	b.WriteString("\n## 下一步\n\n")
+	b.WriteString("\n</section>\n\n## 下一步\n\n")
 	for i, step := range c.NextSteps {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, SafeText(step))
 	}
