@@ -12,6 +12,32 @@
 
 ---
 
+## Go `0.2.1-go` — 2026-12-03（Web 为入口）
+
+哥哥拍板：**心之壁以 Web 为入口**（设计稿原写「不以 Web 控制台为入口」作废）。
+
+### 新增
+- `GET /api/answer`：答复卡 JSON（`{"ok":true,"card":{...}}`），与 CLI `--answer` 共用 `answercard.FromStore`，终端与浏览器是同一张卡
+- `GET /api/report.md`：答复卡 Markdown 导出，响应头与 Python 版同契约（`text/markdown` + `attachment; filename="atfield-report-<ts>.md"`）
+- `POST|GET /api/selftest`：跑一次采集通道自检（只读 Probe，不落库），逐通道给可用性 + 不可用原因，单通道 8s 硬超时、并发度 4
+
+### 修复
+- **登录遮罩挡住整个页面**：`.login { display: grid }` 的优先级高于 UA 的 `[hidden] { display: none }`，`hidden=true` 时仍渲染 → 补 `.login[hidden] { display: none }`。这是「Web 打开像一堵登录墙」的真因
+- **顶栏两个摆设按钮**：`自检（不可用）` / `报告（不可用）` 改为真实动作（通道自检 / 导出答复卡），`UI 禁摆设` 铁律
+- **主按钮对比度 3.81:1 → 5.14:1**：深色主题 `--inverse-text` 原为 `#0b0c0e`（画在 `--accent-fill #0b6bd6` 上只有 3.81:1），改为 `#ffffff`
+
+### 变更
+- **盲区页去重**：`/api/barrier` 的盲区与 `/api/overview.collectors` 的不可用通道本是同一段 EndpointSecurity 报错，页面上却列了两遍；现在缺口按 `墙|类型|原因` 去重，原因文字与缺口完全相同的条目也不再列第二次；两个面板改名为「采集与判定缺口」「缺原始引用的条目」，内部那层重复的「盲区」小标题删掉
+- **进程名乱码**：`lsof` 把非打印字节写成 `\xHH`（`process` 字段因此是 `\uFFFD\x93\x94`），证据行显示成 `◆\x93\x94 → 8.8.8.8`；显示层加 `cleanLabel()` 清掉 `\xHH` 与 U+FFFD，主体为空时降级成「未知进程 → …」。**没有动 collector 字段**——`network_darwin.go` 里写明该字段需与 Python 版逐字段对拍，要修得两版一起修
+- **采集通道条目用中文名**：`privileged` → 「特权事件」（沿用 `CN.collector` 映射），不再把内部 id 当标题
+- **回执「总材料」**：`normalized evidence items` 英文标签换成中文，统计从上下堆叠改成三栏并排（103 条证据 / 101 有材料待核 / 1 条登记缺口）
+- **页面标题去口号化**：首屏及四个视图的 h1 原是设计稿里的主张句（`我到底被进了没有？` / `未知必须被看见` / `每个徽记都要落到一行原始记录` / `可带走的验证边界`），作为提案表态成立、作为页面名没有信息量；改为直白页面名（`本机入侵自检` / `盲区` / `证据链` / `回执`），"五堵墙"保留但在副标题里点明它指哪五类攻击面。结论句 `不能说守住` 不动——那是"敢说出口的结论"，属于该保留的直白
+- `buildHistoricalAnswerCard` 收敛为 `answercard.FromStore` 的薄封装，删掉 main.go 里那份重复投影逻辑
+- 导航第一项由「问诊」改名「答复卡」；答复卡页新增动作条（导出 / 自检）与自检结果面板
+- 「原有能力」面板重写为真实端点清单（不再指向不存在的 `/api/selftest`、`/api/report.md`）
+
+---
+
 ## Go `0.2.0-go` — 2026-11-23
 
 ### 新增 · `atfieldd --serve`：从 CLI 骨架变成可常驻服务

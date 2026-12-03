@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Kur1sulab/atfield/go/internal/detect"
 	"github.com/Kur1sulab/atfield/go/internal/enforcer"
 	"github.com/Kur1sulab/atfield/go/internal/model"
 	"github.com/Kur1sulab/atfield/go/internal/store"
@@ -433,6 +434,35 @@ func TestIncidentsShape(t *testing.T) {
 	}
 }
 
+func TestIncidentsCorrelateStoredFindings(t *testing.T) {
+	f := newFixture(t, func(cfg *Config) {
+		cfg.Correlator = detect.NewCorrelator(detect.CorrelatorConfig{
+			Now: func() float64 { return 1700000000 },
+		})
+	})
+	now := float64(1700000000)
+	findings := []*model.Finding{
+		{ID: "chain-f1", Actor: "host-chain", TS: now - 20, Tags: []string{"execution"}, Severity: "high"},
+		{ID: "chain-f2", Actor: "host-chain", TS: now - 10, Tags: []string{"persistence"}, Severity: "high"},
+		{ID: "chain-f3", Actor: "host-chain", TS: now - 1, Tags: []string{"command_control"}, Severity: "critical"},
+	}
+	if _, _, err := f.store.AddFindings(findings); err != nil {
+		t.Fatalf("AddFindings: %v", err)
+	}
+	_, obj := f.get(t, "/api/incidents")
+	arr, ok := obj["incidents"].([]any)
+	if !ok || len(arr) != 1 {
+		t.Fatalf("incidents = %v, want one correlated incident", obj["incidents"])
+	}
+	inc := arr[0].(map[string]any)
+	if inc[tmplIDKey] != "CHAIN-001" {
+		t.Fatalf("template_id = %v, want CHAIN-001", inc[tmplIDKey])
+	}
+	if len(inc["stages"].([]any)) != 3 {
+		t.Fatalf("stages = %v, want 3", inc["stages"])
+	}
+}
+
 func TestTicketsActionsTimeline(t *testing.T) {
 	f := newFixture(t, nil)
 	seed(t, f.store)
@@ -484,7 +514,17 @@ func TestRulesEmptyWithoutEngine(t *testing.T) {
 	}
 }
 
-// ---------------- 审计 ----------------
+func TestRulesReturnSixChains(t *testing.T) {
+	f := newFixture(t, nil)
+	_, obj := f.get(t, "/api/rules")
+	chains, ok := obj["chains"].([]any)
+	if !ok {
+		t.Fatalf("chains 不是数组: %v", obj)
+	}
+	if len(chains) != 6 {
+		t.Fatalf("chains = %d, want 6", len(chains))
+	}
+}
 
 func TestAudit(t *testing.T) {
 	f := newFixture(t, nil)

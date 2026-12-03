@@ -84,11 +84,12 @@ type Service struct {
 	opts Options
 	log  *log.Logger
 
-	st      *store.Store
-	audit   *store.AuditLog
-	engine  *detect.Engine
-	backend enforcer.Backend
-	srv     *api.Server
+	st         *store.Store
+	audit      *store.AuditLog
+	engine     *detect.Engine
+	correlator *detect.Correlator
+	backend    enforcer.Backend
+	srv        *api.Server
 
 	cols  []collector.Collector
 	stats map[string]*colStat
@@ -186,6 +187,9 @@ func New(opts Options) (*Service, error) {
 		detectStore{st: st, log: logger},
 		detect.BuiltinRules(),
 	)
+	correlator := detect.NewCorrelator(detect.CorrelatorConfig{
+		Now: func() float64 { return float64(opts.Now().UnixNano()) / 1e9 },
+	})
 
 	// 封禁后端：默认 dry-run。这里**只构造**，不调用 Block——
 	// 服务自己永不自作主张封禁，能力枚举走 GET /api/firewall，
@@ -213,18 +217,19 @@ func New(opts Options) (*Service, error) {
 	}
 
 	svc := &Service{
-		opts:    opts,
-		log:     logger,
-		st:      st,
-		audit:   audit,
-		engine:  engine,
-		backend: backend,
-		cols:    cols,
-		stats:   make(map[string]*colStat, len(cols)),
-		probed:  make(map[string]bool, len(cols)),
-		avail:   make(map[string]bool, len(cols)),
-		reason:  make(map[string]string, len(cols)),
-		started: float64(opts.Now().UnixNano()) / 1e9,
+		opts:       opts,
+		log:        logger,
+		st:         st,
+		audit:      audit,
+		engine:     engine,
+		correlator: correlator,
+		backend:    backend,
+		cols:       cols,
+		stats:      make(map[string]*colStat, len(cols)),
+		probed:     make(map[string]bool, len(cols)),
+		avail:      make(map[string]bool, len(cols)),
+		reason:     make(map[string]string, len(cols)),
+		started:    float64(opts.Now().UnixNano()) / 1e9,
 	}
 	for _, c := range cols {
 		svc.stats[c.Name()] = &colStat{}
@@ -238,6 +243,7 @@ func New(opts Options) (*Service, error) {
 		Enforcer:   backend,
 		Auth:       auth,
 		Collectors: svc, // 采集器画像来源：/api/overview 的 mode/interval/available
+		Correlator: correlator,
 		Version:    opts.Version,
 		StartedAt:  svc.started,
 		Now:        opts.Now,

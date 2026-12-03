@@ -33,6 +33,7 @@ type jsonlFile struct {
 	maxBytes int64
 	fh       *os.File
 	written  int64
+	lines    int64
 	rotateN  int
 }
 
@@ -41,6 +42,21 @@ func openJSONL(path string, maxBytes int64) (*jsonlFile, error) {
 	f := &jsonlFile{path: path, maxBytes: maxBytes}
 	if err := f.open(); err != nil {
 		return nil, err
+	}
+	return f, nil
+}
+
+// openJSONLReadOnly 打开一个已有 JSONL 文件，只用于历史回放。
+// 不存在直接返回错误；调用方据此拒绝生成没有真实事件来源的答题卡。
+func openJSONLReadOnly(path string, maxBytes int64) (*jsonlFile, error) {
+	f := &jsonlFile{path: path, maxBytes: maxBytes}
+	fh, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("store: 打开只读文件 %s: %w", path, err)
+	}
+	f.fh = fh
+	if st, err := fh.Stat(); err == nil {
+		f.written = st.Size()
 	}
 	return f, nil
 }
@@ -289,6 +305,52 @@ func scanJSONL(path string, fn func(line []byte) bool) error {
 	}
 }
 
+// scanJSONLWithSource is the provenance-aware sibling of scanJSONL. The
+// callback receives the physical 1-based line number, including blank lines.
+// Keeping this detail in the store layer means an answer card can point back
+// to the exact local JSONL record without putting storage metadata into Event's
+// persisted schema.
+func scanJSONLWithSource(path string, fn func(line []byte, lineNo int) bool) error {
+	fh, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer fh.Close()
+
+	r := bufio.NewReaderSize(fh, 1<<20)
+	line := make([]byte, 0, 4096)
+	lineNo := 0
+	for {
+		chunk, readErr := r.ReadSlice('\n')
+		if len(chunk) > 0 {
+			line = append(line, chunk...)
+		}
+		if readErr == bufio.ErrBufferFull {
+			if len(line) > 8<<20 {
+				return fmt.Errorf("store: %s 有超长行", path)
+			}
+			continue
+		}
+		if len(line) > 0 {
+			lineNo++
+			trimmed := trimLine(line)
+			line = line[:0]
+			if len(trimmed) > 0 && !fn(trimmed, lineNo) {
+				return nil
+			}
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
+}
+
 // trimLine 去掉行尾的 \r 与空格。
 func trimLine(line []byte) []byte {
 	for len(line) > 0 && (line[len(line)-1] == '\r' || line[len(line)-1] == ' ') {
@@ -321,6 +383,22 @@ func scanJSONLRotated(path string, fn func(line []byte) bool) {
 		}
 	}
 	_ = scanJSONL(path, fn)
+}
+
+// scanJSONLRotatedWithSource scans retained generations from oldest to newest
+// and preserves each generation's path and physical line number.
+func scanJSONLRotatedWithSource(path string, fn func(path string, lineNo int, line []byte) bool) {
+	for i := maxRotations; i >= 1; i-- {
+		p := fmt.Sprintf("%s.%d", path, i)
+		if err := scanJSONLWithSource(p, func(line []byte, lineNo int) bool {
+			return fn(p, lineNo, line)
+		}); err != nil {
+			continue
+		}
+	}
+	_ = scanJSONLWithSource(path, func(line []byte, lineNo int) bool {
+		return fn(path, lineNo, line)
+	})
 }
 
 // writeFileAtomic 原子重写一个小文件（工单表）。临时文件 + rename，

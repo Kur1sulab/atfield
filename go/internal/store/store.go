@@ -75,6 +75,9 @@ type Config struct {
 	// Go 若用 Persist bool，零值就是「不落盘」——调用方少写一个字段，
 	// 生产上就静默变成重启全丢。默认值必须朝着安全的方向倒。
 	MemoryOnly bool
+	// ReadOnly 只打开已有持久化文件并回放历史，不创建文件、不允许追加。
+	// 用于 --answer 这类取证读取路径，避免一次答题卡改变证据目录。
+	ReadOnly bool
 
 	MaxEvents    int
 	MaxFindings  int
@@ -204,10 +207,54 @@ func New(cfg Config) (*Store, error) {
 	if cfg.MemoryOnly {
 		return s, nil
 	}
+	maxBytes := int64(cfg.PersistMaxMB) * 1024 * 1024
+	if cfg.ReadOnly {
+		// --answer 必须是纯读取：目录与文件都必须已存在，不能因为一次
+		// 取证命令在现场留下空的 findings/incidents 文件。
+		if st, err := os.Stat(cfg.DataDir); err != nil || !st.IsDir() {
+			if err == nil {
+				err = fmt.Errorf("不是目录")
+			}
+			return nil, fmt.Errorf("store: 只读数据目录不可用 %s: %w", cfg.DataDir, err)
+		}
+		var err error
+		if s.fEvents, err = openJSONLReadOnly(filepath.Join(cfg.DataDir, FileEvents), maxBytes); err != nil {
+			return nil, err
+		}
+		openOptional := func(name string, dst **jsonlFile) error {
+			path := filepath.Join(cfg.DataDir, name)
+			if _, err := os.Stat(path); err != nil {
+				if os.IsNotExist(err) {
+					return nil
+				}
+				return err
+			}
+			f, err := openJSONLReadOnly(path, maxBytes)
+			if err != nil {
+				return err
+			}
+			*dst = f
+			return nil
+		}
+		if err := openOptional(FileFindings, &s.fFindings); err != nil {
+			_ = s.closeFiles()
+			return nil, err
+		}
+		if err := openOptional(FileIncidents, &s.fIncidents); err != nil {
+			_ = s.closeFiles()
+			return nil, err
+		}
+		if err := openOptional(FileActions, &s.fActions); err != nil {
+			_ = s.closeFiles()
+			return nil, err
+		}
+		s.ticketsPt = filepath.Join(cfg.DataDir, FileTickets)
+		s.loadHistory()
+		return s, nil
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("store: 创建数据目录 %s: %w", cfg.DataDir, err)
 	}
-	maxBytes := int64(cfg.PersistMaxMB) * 1024 * 1024
 	var err error
 	if s.fEvents, err = openJSONL(filepath.Join(cfg.DataDir, FileEvents), maxBytes); err != nil {
 		return nil, err

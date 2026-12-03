@@ -738,6 +738,9 @@ func cloneIncident(i model.Incident) model.Incident {
 	if i.Findings != nil {
 		c.Findings = append([]string(nil), i.Findings...)
 	}
+	if i.Stages != nil {
+		c.Stages = append([]model.IncidentStage(nil), i.Stages...)
+	}
 	return c
 }
 

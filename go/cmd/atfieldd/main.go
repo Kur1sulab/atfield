@@ -18,11 +18,15 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/Kur1sulab/atfield/go/internal/answercard"
 	"github.com/Kur1sulab/atfield/go/internal/collector"
+	"github.com/Kur1sulab/atfield/go/internal/model"
 	"github.com/Kur1sulab/atfield/go/internal/service"
+	"github.com/Kur1sulab/atfield/go/internal/store"
 )
 
 // Version 由构建时 ldflags 注入：
@@ -36,6 +40,9 @@ func main() {
 		selftest = flag.Bool("selftest", false, "只跑采集器可用性自检")
 		asJSON   = flag.Bool("json", true, "JSON 输出（--selftest 时同样适用）")
 		allEv    = flag.Bool("all", false, "--once 时输出全部事件而非只给样本（对拍/统计用）")
+		now      = flag.Bool("now", false, "生成一页 Markdown 应急答题卡（现场采集，不输出原始事件）")
+		answer   = flag.Bool("answer", false, "读取 ~/.atfield-go 中的真实事件并输出一页 Markdown 答题卡")
+		cardOut  = flag.String("answer-card", "", "答题卡输出路径；空值写入 stdout")
 		showVer  = flag.Bool("version", false, "打印版本")
 
 		// 常驻服务
@@ -57,17 +64,42 @@ func main() {
 		fmt.Fprintln(os.Stderr, "--serve 与 --once/--selftest 互斥：常驻服务请单独用 --serve")
 		os.Exit(2)
 	}
+	if *now && (*serve || *once || *selftest || *answer) {
+		fmt.Fprintln(os.Stderr, "--now 与 --serve/--once/--selftest/--answer 互斥")
+		os.Exit(2)
+	}
+	if *answer && (*serve || *once || *selftest) {
+		fmt.Fprintln(os.Stderr, "--answer 与 --serve/--once/--selftest 互斥")
+		os.Exit(2)
+	}
 	if *serve {
 		os.Exit(runServe(serveOptions{
 			Addr: *addr, DataDir: *dataDir, Token: *token,
 			AllowRemote: *allowRemote, LiveEnforce: *enforceLive,
 		}))
 	}
+	if *answer {
+		if err := writeHistoricalAnswerCard(*dataDir, *cardOut); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	builders := collector.Registry()
 	collectors := make([]collector.Collector, 0, len(builders))
 	for _, build := range builders {
 		collectors = append(collectors, build(collector.Config{}))
+	}
+
+	if *now {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		if err := writeAnswerCard(ctx, collectors, *cardOut); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	if *selftest {
@@ -175,6 +207,129 @@ func runServe(o serveOptions) int {
 		return 1
 	}
 	return 0
+}
+
+func writeAnswerCard(ctx context.Context, collectors []collector.Collector, output string) error {
+	observations := make([]answercard.CollectorObservation, 0, len(collectors))
+	events := make([]model.Event, 0)
+
+	for _, c := range collectors {
+		observation := answercard.CollectorObservation{
+			Name: c.Name(), Mode: c.Mode(), Interval: c.Interval().String(),
+			Probed: true, Available: true,
+		}
+		if starter, ok := c.(interface{ Start(context.Context) }); ok {
+			starter.Start(ctx)
+		}
+		probeErr := c.Probe()
+		if probeErr != nil {
+			observation.Available = false
+			observation.Reason = probeErr.Error()
+			observations = append(observations, observation)
+			continue
+		}
+		collected, err := c.Collect(ctx)
+		observation.Runs = 1
+		if err != nil {
+			observation.Errors = 1
+			observation.Reason = err.Error()
+		} else {
+			for i := range collected {
+				collected[i].Normalize()
+			}
+			events = append(events, collected...)
+		}
+		observations = append(observations, observation)
+	}
+	for _, c := range collectors {
+		_ = c.Close()
+	}
+
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "本机"
+	}
+	card := answercard.Build(answercard.Input{
+		Host:        host,
+		Platform:    collector.Platform,
+		GeneratedAt: time.Now(),
+		Collectors:  observations,
+		Events:      events,
+	})
+	if output == "" {
+		return card.WriteMarkdown(os.Stdout)
+	}
+	dir := filepath.Dir(output)
+	if dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("创建答题卡目录: %w", err)
+		}
+	}
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("打开答题卡输出: %w", err)
+	}
+	if err := card.WriteMarkdown(f); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("写入答题卡: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("关闭答题卡输出: %w", err)
+	}
+	return nil
+}
+
+func writeHistoricalAnswerCard(dataDir, output string) error {
+	if dataDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("解析 Go 数据目录: %w", err)
+		}
+		dataDir = filepath.Join(home, ".atfield-go")
+	}
+	st, err := store.New(store.Config{DataDir: dataDir, ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("打开历史证据目录: %w", err)
+	}
+	defer st.Close()
+
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "本机"
+	}
+	card := buildHistoricalAnswerCard(st, time.Now(), host, collector.Platform)
+	return writeCardMarkdown(card, output)
+}
+
+// buildHistoricalAnswerCard 保留为 CLI 侧的薄封装：真正的构建逻辑在
+// answercard.FromStore —— 与 Web 入口 /api/answer 是同一份实现，
+// 终端 `atfieldd --answer` 和浏览器读到的必须是同一张卡。
+func buildHistoricalAnswerCard(st *store.Store, generatedAt time.Time, host, platform string) answercard.Card {
+	return answercard.FromStore(st, generatedAt, host, platform)
+}
+
+func writeCardMarkdown(card answercard.Card, output string) error {
+	if output == "" {
+		return card.WriteMarkdown(os.Stdout)
+	}
+	dir := filepath.Dir(output)
+	if dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("创建答题卡目录: %w", err)
+		}
+	}
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("打开答题卡输出: %w", err)
+	}
+	if err := card.WriteMarkdown(f); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("写入答题卡: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("关闭答题卡输出: %w", err)
+	}
+	return nil
 }
 
 func min(a, b int) int {

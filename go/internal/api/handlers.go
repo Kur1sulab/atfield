@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/Kur1sulab/atfield/go/internal/model"
@@ -175,6 +176,26 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	limit := qInt(r.URL.Query(), "limit", 50)
 	out := make([]map[string]any, 0, 8)
 	if limit > 0 {
+		findings := s.cfg.Store.SnapshotFindings(0, "")
+		if len(findings) > 0 && s.cfg.Correlator != nil {
+			// Store snapshots are newest-first; correlation requires chronological
+			// stage order, matching the Python core's event-processing order.
+			sort.SliceStable(findings, func(i, j int) bool {
+				return findingTimestamp(findings[i]) < findingTimestamp(findings[j])
+			})
+			rows := make([]model.Finding, 0, len(findings))
+			for _, finding := range findings {
+				if finding != nil {
+					rows = append(rows, *finding)
+				}
+			}
+			for _, incident := range s.cfg.Correlator.Ingest(rows) {
+				if err := s.cfg.Store.AddIncident(incident); err != nil {
+					writeErr(w, http.StatusInternalServerError, "攻击链入库失败")
+					return
+				}
+			}
+		}
 		for _, inc := range s.cfg.Store.SnapshotIncidents(limit) {
 			out = append(out, newIncidentView(inc))
 		}
@@ -228,9 +249,6 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRules 规则目录。外层键 {"rules": [...], "chains": [...]}。
-//
-// chains 恒为 []：Python 侧的关联器（correlator）尚未迁到 Go，
-// 返回空数组而不是省略键——前端按数组遍历，缺键会抛异常。
 func (s *Server) handleRules(w http.ResponseWriter, r *http.Request) {
 	if s.guard(w, r, "read") == nil {
 		return
@@ -241,7 +259,11 @@ func (s *Server) handleRules(w http.ResponseWriter, r *http.Request) {
 			rules = append(rules, c)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rules": rules, "chains": []any{}})
+	chains := []map[string]any{}
+	if s.cfg.Correlator != nil {
+		chains = s.cfg.Correlator.Catalog()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rules": rules, "chains": chains})
 }
 
 // handleAssets 资产态势：把采集层写进 store 的状态原样透出。
@@ -325,6 +347,19 @@ func (s *Server) handleAuditVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.Verify())
+}
+
+func findingTimestamp(f *model.Finding) float64 {
+	if f == nil {
+		return 0
+	}
+	if f.TS != 0 {
+		return f.TS
+	}
+	if f.LastTS != 0 {
+		return f.LastTS
+	}
+	return f.FirstTS
 }
 
 // eventIndex 建 eid → Event 索引，只为给定的 eid 集合服务。

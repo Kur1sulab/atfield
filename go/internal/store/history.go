@@ -41,13 +41,23 @@ func (s *Store) loadEvents() {
 	if s.fEvents == nil {
 		return
 	}
-	// 只回填最新 maxEvents 条：倒着读到够数就停，不把几百 MB 历史读进内存
-	lines := tailLinesRotated(s.fEvents.path, s.events.max)
-	for _, line := range lines {
+	// 扫描历史代并同步保留物理来源。扫描顺序是旧→新，超过环容量时
+	// 丢弃最旧事件；这样答题卡可以把每条引用落到 events.jsonl 的具体行。
+	loaded := make([]model.Event, 0, s.events.max)
+	scanJSONLRotatedWithSource(s.fEvents.path, func(path string, lineNo int, line []byte) bool {
 		var ev model.Event
 		if json.Unmarshal(line, &ev) != nil {
-			continue
+			return true
 		}
+		ev.SourceFile = path
+		ev.SourceLine = lineNo
+		loaded = append(loaded, ev)
+		if len(loaded) > s.events.max {
+			loaded = loaded[1:]
+		}
+		return true
+	})
+	for _, ev := range loaded {
 		s.events.append(ev)
 		s.meta.EventsTotal++
 		if ev.Kind != "" {
