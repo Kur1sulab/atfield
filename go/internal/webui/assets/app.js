@@ -359,7 +359,7 @@ function renderCardView(card) {
   const undisplayed = Number(summary.undisplayed || 0);
   const steps = safeArray(card.next_steps);
   const blind = safeArray(card.blindspots);
-  return `${sectionHeading('01 / 答复卡', '我到底被进了没有？', '与终端 atfieldd --answer 同一构建器；机器结论、人工裁定与不可达证据分开呈现，缺口不折算成守住。')}
+  return `${sectionHeading('01 / 答复卡', '本机入侵自检', '五类攻击面各扫一遍：谁在跑、文件动没动、有没有外连、凭据有没有被动、信号是否异常。下面是结论、证据，以及还不知道的部分。')}
     <div class="answer-card"><div><p class="eyebrow">结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span>问诊号：${esc(unknown(card.inquiry_id))}</span><span>主机：${esc(unknown(card.host))}</span><span>平台：${esc(unknown(card.platform))}</span><span>生成：${esc(fmtTime(card.generated_at))}</span></div></div>
     <div class="wall-strip">${walls.length ? walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.kind)}"><span class="wall-index">${esc(wallLabel(w.kind).slice(0, 1))}</span><span>${esc(wallLabel(w.kind))}</span>${renderWallState(w.state)}</button>`).join('') : emptyState('五堵墙还没有返回', '没有墙状态就是没有证据，不是安全。')}</div>
     <div class="card-actions"><a class="button primary" href="/api/report.md">导出这张卡（Markdown）</a><button class="button quiet" type="button" data-action="selftest">跑一次通道自检</button></div>
@@ -375,7 +375,7 @@ function renderInquiryFallback() {
   const conclusion = hasValue(b.conclusion) ? text(b.conclusion) : '证据不足';
   const sentence = hasValue(b.sentence) ? text(b.sentence) : wallConclusionCopy(conclusion);
   const steps = safeArray(b.next_steps);
-  return `${sectionHeading('01 / 答复卡', '我到底被进了没有？', '答复卡端点不可读，当前展示的是 /api/barrier 的历史口径；不要把它当成完整答复。')}
+  return `${sectionHeading('01 / 答复卡', '本机入侵自检', '答复卡端点不可读，当前展示的是 /api/barrier 的历史口径；不要把它当成完整答复。')}
     ${panel('答复卡来源不可读', 'GET /api/answer 没有返回。下面这张卡由 /api/barrier 派生，缺少问诊号与证据总账。', 'degraded-note')}
     <div class="answer-card"><div><p class="eyebrow">当前窗口结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span>主机：${esc(unknown(b.host || o.host, '未知'))}</span><span>平台：${esc(unknown(b.platform || o.platform, '未知'))}</span><span>生成：${esc(fmtTime(b.generated_at || o.now))}</span></div></div>
     <div class="wall-strip">${walls.length ? walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.key || w.kind)}"><span class="wall-index">${esc((w.cn || wallLabel(w.key || w.kind)).slice(0, 1))}</span><span>${esc(w.cn || wallLabel(w.key || w.kind))}</span>${renderWallState(w.state)}</button>`).join('') : emptyState('五堵墙还没有返回', '没有静态成功数据可代替真实接口。')}</div>
@@ -391,21 +391,21 @@ function renderBarrier() {
   const blind = safeArray(b.blindspots);
   const nodes = walls.length ? walls.map((wall, index) => `<button class="wall-node wall-state-${esc(['guarded', 'volatile', 'breached', 'silent'].includes(wall.state) ? wall.state : 'silent')}" type="button" data-wall-goto="${esc(wall.key || wall.kind)}"><span class="wall-node-index">0${index + 1}</span><strong>${esc(wall.cn || wallLabel(wall.key || wall.kind))}</strong>${renderWallState(wall.state)}<small>${esc(wall.desc || '没有可读解释')}</small></button>`).join('') : emptyState('没有墙状态', '接口没有返回 barriers，状态保留为未知。');
   const reading = walls.length ? `<div class="wall-table">${walls.map(w => `<div class="wall-row" id="wall-${esc(w.key || w.kind)}"><div><strong>${esc(w.cn || wallLabel(w.key || w.kind))}</strong><p>${esc(w.desc || '没有可读解释')}</p>${wallRecords(w)}</div>${renderWallState(w.state)}</div>`).join('')}</div>` : emptyState('没有墙面记录', '不可把空列表解释为没有问题。');
-  return `${sectionHeading('02 / 心之壁', '五堵墙', '八角徽记只消费 /api/barrier；节点和断边用几何与文字表达，不用整块底色伪装。')}
+  return `${sectionHeading('02 / 心之壁', '五堵墙', '进程、文件、网络、凭据、信号五条边界，每条只说自己看到的那部分；断边与缺口用文字写明，不用整块底色伪装。')}
     <div class="barrier-map" aria-label="五堵墙状态图"><div class="octagon" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="wall-nodes">${nodes}</div></div>
     ${panel('墙面判读', reading, 'wall-reading')}
     ${panel('盲区行', renderBlindspotList(blind), 'blindspot-preview')}`;
 }
 function renderEvidence() {
   const visible = S.visibleItems;
-  return `${sectionHeading('03 / 证据', '每个徽记都要落到一行原始记录', '状态、摘要、来源、时间和原始入口分开呈现；缺少 rawRef 就是未复核。')}
+  return `${sectionHeading('03 / 证据', '证据链', '每条都能点到一行原始记录：状态、摘要、来源、时间、原始入口分开写；缺原始入口就是未复核。')}
     <div class="filter-bar"><label for="evidence-search">筛选当前证据</label><input id="evidence-search" type="search" placeholder="搜索摘要、来源或引用" value="${esc(S.filter)}"><span class="result-count">${visible.length} 条可读对象</span><button class="button small" type="button" data-action="clear-filter">清空</button></div>
     ${visible.length ? panel('证据行', renderEvidenceList(visible), 'evidence-panel') : emptyState(S.filter ? '没有匹配记录' : '没有记录/没有材料', S.filter ? '换一个筛选词；没有把空列表解释为安全。' : '当前来源没有可展示的证据条目。')}`;
 }
 function renderBlindspots() {
   const blind = safeArray(S.barrier?.blindspots);
   const unknownItems = S.items.filter(item => item.state === 'unknown');
-  return `${sectionHeading('04 / 盲区', '未知必须被看见', '权限不足、采集未覆盖和观测不全都不折算成 0，也不折算成守住。')}
+  return `${sectionHeading('04 / 盲区', '盲区', '权限不足、采集没覆盖、判定不了的部分都列在这里，不折算成 0，也不折算成守住。')}
     ${panel('未知对象', renderBlindspotList(blind), 'blindspot-panel')}
     ${panel('证据不足的对象', unknownItems.length ? renderEvidenceList(unknownItems) : emptyState('没有额外未知对象', '这不是安全结论；请以当前回执的覆盖范围为准。'), 'unknown-panel')}`;
 }
@@ -415,7 +415,7 @@ function renderReceipt() {
   const evidence = S.items.filter(item => item.state !== 'unknown');
   const blind = safeArray(b.blindspots);
   const conclusion = S.card?.conclusion || (safeArray(b.barriers).some(w => w.state === 'breached') ? '不能说守住' : safeArray(b.barriers).length === 5 && safeArray(b.barriers).every(w => w.state === 'guarded') ? '能说守住' : '证据不足');
-  return `${sectionHeading('05 / 回执', '可带走的验证边界', '回执区分已验证、有材料待核、未复核/不可读；不把任务快照当成漏洞确认。')}
+  return `${sectionHeading('05 / 回执', '回执', '这张卡能被谁引用、能证明到哪一步：已验证、有材料待核、未复核三种分开记。')}
     <div class="receipt-head"><div><p class="eyebrow">答复卡</p><h2>${esc(conclusion)}</h2></div><a class="button primary" href="/api/report.md">导出答复卡</a></div>
     ${panel('总材料', `<div class="receipt-stats"><strong>${formatCount(S.items.length)}</strong><span>normalized evidence items</span><strong>${formatCount(evidence.length)}</strong><span>有材料待核</span></div>`, 'receipt-panel')}
     ${panel('待补材料', blind.length ? renderBlindspotList(blind) : '<p class="muted-copy">当前没有登记盲区。没有登记不等于所有能力已覆盖。</p>', 'receipt-panel')}
@@ -424,7 +424,7 @@ function renderReceipt() {
     ${panel('下一步', `<ol class="next-steps">${safeArray(b.next_steps).length ? safeArray(b.next_steps).map(step => `<li>${esc(step)}</li>`).join('') : '<li>保留当前回执，并在同一窗口复核盲区。</li>'}</ol>`, 'receipt-panel')}`;
 }
 function renderLegacy() {
-  return `${sectionHeading('兼容入口', '原有端点仍在，且都真的能用', 'Web 是入口（2026-12-03 定）：页面上每个动作都指向已注册的后端端点，没有摆设按钮。')}
+  return `${sectionHeading('兼容入口', '兼容端点', '原有端点都在，且都能直接调用：答复卡 JSON、Markdown 导出、通道自检、审计链。每个动作都指向已注册的后端端点。')}
     ${panel('只读端点', `<dl class="receipt-meta">
       <div><dt>答复卡 JSON</dt><dd><a href="/api/answer">GET /api/answer</a></dd></div>
       <div><dt>答复卡 Markdown</dt><dd><a href="/api/report.md">GET /api/report.md</a></dd></div>
