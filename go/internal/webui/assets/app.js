@@ -8,7 +8,9 @@ const CN = {
   evidenceState: { confirmed: '已确认', reachable: '当前可达', passive: '被动线索', unknown: '证据不足', warning: '待复核', broken: '已破坏/不成立' },
   findingState: { info: '被动线索', low: '被动线索', medium: '待复核', high: '待复核', critical: '已破坏/不成立' },
   severity: { info: '信息', low: '低危', medium: '中危', high: '高危', critical: '严重' },
-  type: { event: '事件', finding: '告警', incident: '攻击链', collector: '采集通道', blindspot: '盲区' }
+  type: { event: '事件', finding: '告警', incident: '攻击链', collector: '采集通道', blindspot: '盲区' },
+  collector: { process: '进程', network: '网络', session: '会话', persistence: '持久化', integrity: '完整性', baseline: '基线', logstream: '日志流', privileged: '特权事件', authlog: '认证日志', fileless: '无文件' },
+  collectorMode: { poll: '轮询', stream: '流式' }
 };
 const S = {
   view: 'inquiry',
@@ -16,6 +18,8 @@ const S = {
   overview: null,
   views: null,
   barrier: null,
+  card: null,
+  selftest: null,
   items: [],
   visibleItems: [],
   filter: '',
@@ -126,18 +130,20 @@ const Adapter = {
     const result = await Promise.allSettled([
       API('/api/overview'),
       API(`/api/views?limit=${evidenceDisplayLimit}`),
-      API('/api/barrier')
+      API('/api/barrier'),
+      API('/api/answer')
     ]);
-    const [overview, views, barrier] = result;
+    const [overview, views, barrier, answer] = result;
     const failures = result.filter(x => x.status === 'rejected').map(x => x.reason?.message || '来源不可读');
     if (overview.status === 'rejected' && views.status === 'rejected' && barrier.status === 'rejected') {
-      return { state: 'error', overview: null, views: null, barrier: null, items: [], error: failures.join('；') };
+      return { state: 'error', overview: null, views: null, barrier: null, card: null, items: [], error: failures.join('；') };
     }
   const o = overview.status === 'fulfilled' ? overview.value : null;
     const v = views.status === 'fulfilled' ? views.value : null;
     const b = barrier.status === 'fulfilled' ? barrier.value : null;
+    const card = answer.status === 'fulfilled' ? (answer.value?.card || null) : null;
     const items = buildItems(o, v, b);
-    return { state: failures.length ? 'degraded' : (items.length ? 'ready' : 'empty'), overview: o, views: v, barrier: b, items, error: failures.join('；') };
+    return { state: failures.length ? 'degraded' : (items.length ? 'ready' : 'empty'), overview: o, views: v, barrier: b, card, items, error: failures.join('；') };
   },
   select(itemId) { return S.items.find(item => item.id === itemId) || null; },
   filter(query) {
@@ -157,10 +163,17 @@ const Adapter = {
   },
   async perform(actionId, context) {
     if (actionId === 'export-report') {
-      return { ok: false, receipt: 'Go API 未提供报告导出端点；未伪造下载，也未执行写操作。' };
+      // 2026-12-03 起有真端点：/api/report.md 返回答复卡 Markdown，
+      // 路径与 Python 版一致，老脚本与书签不用改。
+      return { ok: true, receipt: '正在打开答复卡导出（/api/report.md）', url: '/api/report.md' };
     }
     if (actionId === 'selftest') {
-      return { ok: false, receipt: 'Go API 未提供自检端点；未调用不存在的写入接口。' };
+      // 只读 Probe，不落库、不改任何状态；结果留在 S.selftest 供答复卡页展示。
+      const result = await API('/api/selftest', { method: 'POST' });
+      S.selftest = result;
+      const total = Number(result?.total || 0);
+      const available = Number(result?.available || 0);
+      return { ok: true, receipt: `通道自检完成：${available}/${total} 可用` };
     }
     return { ok: false, receipt: `未执行动作：${context?.reason || '该动作没有已声明的只读后端映射。'}` };
   }
@@ -323,18 +336,54 @@ function renderSourceState(name, state) {
   return `<span class="source-state source-${esc(state)}">${esc(name)}：${esc(sourceStatusLabel(state))}</span>`;
 }
 
-function renderInquiry() {
+/* 答复卡：Web 是入口（2026-12-03 哥哥定），所以第一屏就是这张可带走的卡。
+   数据只来自 /api/answer —— 与 CLI `atfieldd --answer` 同一个构建器，
+   终端与浏览器读到的必须是一张卡；barrier 只作为降级回退。 */
+function renderSelfTestPanel() {
+  const st = S.selftest;
+  if (!st) return '';
+  const rows = safeArray(st.collectors);
+  const available = Number(st.available ?? rows.filter(r => r.available).length);
+  const total = Number(st.total ?? rows.length);
+  return panel(`通道自检 · ${available}/${total} 可用`,
+    `<div class="selftest-list">${rows.map(r => `<div class="selftest-row" data-state="${r.available ? 'confirmed' : 'unknown'}"><strong>${esc(CN.collector[r.name] || r.name)}</strong><span class="selftest-mode">${esc(CN.collectorMode[r.mode] || r.mode || '未知模式')} / ${esc(r.interval || '—')} · <code>${esc(r.name)}</code></span>${renderStateBadge(r.available ? 'confirmed' : 'unknown')}${r.available ? '' : `<p>${esc(r.reason || '采集器没有给出不可用原因')}</p>`}</div>`).join('')}</div>
+     <p class="muted-copy">自检是只读 Probe：不落库、不改任何状态。不可用的通道在答复卡里按盲区计，不折算成守住。</p>`,
+    'selftest-panel');
+}
+function renderCardView(card) {
+  const walls = safeArray(card.walls);
+  const conclusion = hasValue(card.conclusion) ? text(card.conclusion) : '证据不足';
+  const sentence = hasValue(card.sentence) ? text(card.sentence) : wallConclusionCopy(conclusion);
+  const summary = card.evidence_summary || {};
+  const total = Number(summary.total || safeArray(card.evidence).length);
+  const undisplayed = Number(summary.undisplayed || 0);
+  const steps = safeArray(card.next_steps);
+  const blind = safeArray(card.blindspots);
+  return `${sectionHeading('01 / 答复卡', '我到底被进了没有？', '与终端 atfieldd --answer 同一构建器；机器结论、人工裁定与不可达证据分开呈现，缺口不折算成守住。')}
+    <div class="answer-card"><div><p class="eyebrow">结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span>问诊号：${esc(unknown(card.inquiry_id))}</span><span>主机：${esc(unknown(card.host))}</span><span>平台：${esc(unknown(card.platform))}</span><span>生成：${esc(fmtTime(card.generated_at))}</span></div></div>
+    <div class="wall-strip">${walls.length ? walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.kind)}"><span class="wall-index">${esc(wallLabel(w.kind).slice(0, 1))}</span><span>${esc(wallLabel(w.kind))}</span>${renderWallState(w.state)}</button>`).join('') : emptyState('五堵墙还没有返回', '没有墙状态就是没有证据，不是安全。')}</div>
+    <div class="card-actions"><a class="button primary" href="/api/report.md">导出这张卡（Markdown）</a><button class="button quiet" type="button" data-action="selftest">跑一次通道自检</button></div>
+    ${renderSelfTestPanel()}
+    ${panel(`证据（${total} 条${undisplayed > 0 ? `，界面展示 ${total - undisplayed} 条` : ''}）`, renderEvidenceList(cardEvidenceItems(card)), 'evidence-preview')}
+    ${panel('盲区', renderBlindspotList(blind), 'blindspot-preview')}
+    ${panel('下一步', `<ol class="next-steps">${steps.length ? steps.map(step => `<li>${esc(step)}</li>`).join('') : '<li>服务端答复卡没有返回下一步。</li>'}</ol>`, 'next-panel')}`;
+}
+function renderInquiryFallback() {
   const o = S.overview || {};
   const b = S.barrier || {};
   const walls = safeArray(b.barriers);
   const conclusion = hasValue(b.conclusion) ? text(b.conclusion) : '证据不足';
   const sentence = hasValue(b.sentence) ? text(b.sentence) : wallConclusionCopy(conclusion);
   const steps = safeArray(b.next_steps);
-  return `${sectionHeading('01 / 问诊', '我到底被进了没有？', '先读一张可核对的答题卡，再沿墙、证据、盲区和回执展开。')}
+  return `${sectionHeading('01 / 答复卡', '我到底被进了没有？', '答复卡端点不可读，当前展示的是 /api/barrier 的历史口径；不要把它当成完整答复。')}
+    ${panel('答复卡来源不可读', 'GET /api/answer 没有返回。下面这张卡由 /api/barrier 派生，缺少问诊号与证据总账。', 'degraded-note')}
     <div class="answer-card"><div><p class="eyebrow">当前窗口结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span>主机：${esc(unknown(b.host || o.host, '未知'))}</span><span>平台：${esc(unknown(b.platform || o.platform, '未知'))}</span><span>生成：${esc(fmtTime(b.generated_at || o.now))}</span></div></div>
     <div class="wall-strip">${walls.length ? walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.key || w.kind)}"><span class="wall-index">${esc((w.cn || wallLabel(w.key || w.kind)).slice(0, 1))}</span><span>${esc(w.cn || wallLabel(w.key || w.kind))}</span>${renderWallState(w.state)}</button>`).join('') : emptyState('五堵墙还没有返回', '没有静态成功数据可代替真实接口。')}</div>
     ${panel('下一步', `<ol class="next-steps">${steps.length ? steps.map(step => `<li>${esc(step)}</li>`).join('') : '<li>服务端答题卡没有返回下一步。</li>'}</ol>`, 'next-panel')}
     ${panel('答题卡证据', renderCardEvidence(b), 'evidence-preview')}`;
+}
+function renderInquiry() {
+  return S.card ? renderCardView(S.card) : renderInquiryFallback();
 }
 function renderBarrier() {
   const b = S.barrier || {};
@@ -365,9 +414,9 @@ function renderReceipt() {
   const o = S.overview || {};
   const evidence = S.items.filter(item => item.state !== 'unknown');
   const blind = safeArray(b.blindspots);
-  const conclusion = safeArray(b.barriers).some(w => w.state === 'breached') ? '不能说守住' : safeArray(b.barriers).length === 5 && safeArray(b.barriers).every(w => w.state === 'guarded') ? '能说守住' : '证据不足';
+  const conclusion = S.card?.conclusion || (safeArray(b.barriers).some(w => w.state === 'breached') ? '不能说守住' : safeArray(b.barriers).length === 5 && safeArray(b.barriers).every(w => w.state === 'guarded') ? '能说守住' : '证据不足');
   return `${sectionHeading('05 / 回执', '可带走的验证边界', '回执区分已验证、有材料待核、未复核/不可读；不把任务快照当成漏洞确认。')}
-    <div class="receipt-head"><div><p class="eyebrow">答题卡</p><h2>${esc(conclusion)}</h2></div><button class="button primary" type="button" data-action="export-report">导出原有报告</button></div>
+    <div class="receipt-head"><div><p class="eyebrow">答复卡</p><h2>${esc(conclusion)}</h2></div><a class="button primary" href="/api/report.md">导出答复卡</a></div>
     ${panel('总材料', `<div class="receipt-stats"><strong>${formatCount(S.items.length)}</strong><span>normalized evidence items</span><strong>${formatCount(evidence.length)}</strong><span>有材料待核</span></div>`, 'receipt-panel')}
     ${panel('待补材料', blind.length ? renderBlindspotList(blind) : '<p class="muted-copy">当前没有登记盲区。没有登记不等于所有能力已覆盖。</p>', 'receipt-panel')}
     ${panel('未复核 · 不可读', `<p class="muted-copy">${unknownItemsCopy(S.items)}</p>`, 'receipt-panel')}
@@ -375,8 +424,14 @@ function renderReceipt() {
     ${panel('下一步', `<ol class="next-steps">${safeArray(b.next_steps).length ? safeArray(b.next_steps).map(step => `<li>${esc(step)}</li>`).join('') : '<li>保留当前回执，并在同一窗口复核盲区。</li>'}</ol>`, 'receipt-panel')}`;
 }
 function renderLegacy() {
-  return `${sectionHeading('兼容入口', '原有能力仍在', '页面信息架构已重排；后端既有 API、登录、报告与自检路径不由新墙面伪造。')}
-    ${panel('兼容动作', `<div class="legacy-actions"><button class="button primary" type="button" data-action="selftest">调用 /api/selftest</button><a class="button quiet" href="/api/report.md">打开 /api/report.md</a></div><p class="muted-copy">其他原有端点仍由 Go API 暴露；本入口不复制第二套数据模型。</p>`, 'legacy-panel')}`;
+  return `${sectionHeading('兼容入口', '原有端点仍在，且都真的能用', 'Web 是入口（2026-12-03 定）：页面上每个动作都指向已注册的后端端点，没有摆设按钮。')}
+    ${panel('只读端点', `<dl class="receipt-meta">
+      <div><dt>答复卡 JSON</dt><dd><a href="/api/answer">GET /api/answer</a></dd></div>
+      <div><dt>答复卡 Markdown</dt><dd><a href="/api/report.md">GET /api/report.md</a></dd></div>
+      <div><dt>通道自检</dt><dd><code>POST /api/selftest</code></dd></div>
+      <div><dt>审计链</dt><dd><a href="/api/audit">GET /api/audit</a> · <a href="/api/audit/verify">校验</a></dd></div>
+      <div><dt>实时流</dt><dd><code>GET /api/stream</code></dd></div>
+    </dl><p class="muted-copy">自检是只读 Probe；审计校验只读审计日志。封禁类写操作（/api/firewall/*）仍按原有权限与执行层边界保留。</p>`, 'legacy-panel')}`;
 }
 function renderBlindspotList(list) {
   const content = list.length ? `<div class="blindspot-list">${list.map((b) => `<article class="blindspot-row"><span class="blindspot-marker" aria-hidden="true">?</span><div><strong>${esc(wallLabel(b.wall))} · ${esc(CN.blindspot[b.type] || '未知')}</strong><p>${esc(b.reason || '原因未提供')}</p></div><span class="state-badge" data-state="unknown"><span class="state-symbol" aria-hidden="true"></span>证据不足</span></article>`).join('')}</div>` : emptyState('没有登记盲区', '没有登记不代表没有未知；请查看采集通道状态与回执。');
@@ -492,7 +547,8 @@ async function perform(actionId) {
     const result = await Adapter.perform(actionId, {});
     toast(result.receipt, result.ok ? 'normal' : 'warning');
     announce(result.receipt);
-    if (actionId === 'selftest') await loadData(true);
+    if (result.url) { window.open(result.url, '_blank', 'noopener'); return; }
+    if (actionId === 'selftest') renderView(S.view);
   } catch (error) { toast(error.message || '动作失败', 'warning'); announce('动作失败：' + (error.message || '未知原因')); }
 }
 function applyTheme(theme) {
@@ -511,7 +567,7 @@ async function loadData(announceRefresh = false) {
   S.state = 'booting';
   renderView(S.view);
   const result = await Adapter.load();
-  S.state = result.state; S.error = result.error; S.overview = result.overview; S.views = result.views; S.barrier = result.barrier; S.items = result.items; S.visibleItems = S.filter ? Adapter.filter(S.filter) : S.items.slice();
+  S.state = result.state; S.error = result.error; S.overview = result.overview; S.views = result.views; S.barrier = result.barrier; S.card = result.card; S.items = result.items; S.visibleItems = S.filter ? Adapter.filter(S.filter) : S.items.slice();
   $('#connection-dot').className = `status-dot ${S.state === 'ready' || S.state === 'empty' ? 'live' : 'degraded'}`;
   $('#connection-text').textContent = S.state === 'ready' ? '来源已读取' : S.state === 'empty' ? '来源为空' : '来源降级 / 未知';
   $('#host').textContent = unknown(S.overview?.host, '主机来源未提供');

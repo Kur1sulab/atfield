@@ -148,6 +148,13 @@ func (s *Server) routes() {
 	// 主体数据
 	m.HandleFunc("GET /api/overview", s.handleOverview)
 	m.HandleFunc("GET /api/barrier", s.handleBarrier)
+
+	// 答复卡：Web 是入口（2026-12-03 定），所以卡必须能从浏览器直接取。
+	// /api/report.md 沿用 Python 版路径与响应头，老脚本不用改。
+	m.HandleFunc("GET /api/answer", s.handleAnswerCard)
+	m.HandleFunc("GET /api/report.md", s.handleReportMarkdown)
+	m.HandleFunc("GET /api/selftest", s.handleSelfTest)
+	m.HandleFunc("POST /api/selftest", s.handleSelfTest)
 	// /api/views：视图层聚合（Go 新增，Python 无）。见 views_api.go 顶部说明。
 	m.HandleFunc("GET /api/views", s.handleViews)
 	m.HandleFunc("GET /api/events", s.handleEvents)

@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"syscall"
 	"time"
 
@@ -302,40 +301,11 @@ func writeHistoricalAnswerCard(dataDir, output string) error {
 	return writeCardMarkdown(card, output)
 }
 
+// buildHistoricalAnswerCard 保留为 CLI 侧的薄封装：真正的构建逻辑在
+// answercard.FromStore —— 与 Web 入口 /api/answer 是同一份实现，
+// 终端 `atfieldd --answer` 和浏览器读到的必须是同一张卡。
 func buildHistoricalAnswerCard(st *store.Store, generatedAt time.Time, host, platform string) answercard.Card {
-	events := st.SnapshotEvents(store.DefaultMaxEvents, "", "", "")
-	findings := st.SnapshotFindings(store.DefaultMaxFindings, "")
-
-	// 历史回放没有一次真实 Probe 运行，所以只把数据里实际出现过的
-	// source 投影成观测通道；缺失的 required collector 会明确成为盲区，
-	// 不用“全部可用”的占位状态掩盖覆盖不足。
-	counts := make(map[string]int)
-	for _, event := range events {
-		name := event.Source
-		if name == "" {
-			continue
-		}
-		counts[name]++
-	}
-	names := make([]string, 0, len(counts))
-	for name := range counts {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	observations := make([]answercard.CollectorObservation, 0, len(names))
-	for _, name := range names {
-		observations = append(observations, answercard.CollectorObservation{
-			Name: name, Probed: true, Available: true, Runs: 1,
-		})
-	}
-	return answercard.Build(answercard.Input{
-		Host:        host,
-		Platform:    platform,
-		GeneratedAt: generatedAt,
-		Collectors:  observations,
-		Events:      events,
-		Findings:    findings,
-	})
+	return answercard.FromStore(st, generatedAt, host, platform)
 }
 
 func writeCardMarkdown(card answercard.Card, output string) error {

@@ -75,20 +75,45 @@ func TestIndexHTMLReadable(t *testing.T) {
 	}
 }
 
-func TestUnavailableActionsAreActuallyDisabled(t *testing.T) {
+// TestTopbarActionsAreWiredToRealEndpoints 2026-12-03 起 Web 是入口：
+// 顶栏不许再有「不可用」占位按钮，每个动作都必须指向已注册的真端点。
+func TestTopbarActionsAreWiredToRealEndpoints(t *testing.T) {
 	s := string(IndexHTML())
-	for _, id := range []string{"btn-selftest", "btn-report"} {
-		start := strings.Index(s, `id="`+id+`"`)
-		if start < 0 {
-			t.Fatalf("index.html 缺少按钮 %s", id)
-		}
-		end := strings.IndexByte(s[start:], '>')
-		if end < 0 {
-			t.Fatalf("按钮 %s 没有完整标签", id)
-		}
-		tag := s[start : start+end]
-		if !strings.Contains(tag, " disabled") {
-			t.Fatalf("按钮 %s 只写了不可用文案，没有真实 disabled 属性: %s>", id, tag)
+	if strings.Contains(s, "不可用") {
+		t.Fatal("index.html 仍有「不可用」占位按钮：Web 是入口后不允许摆设控件")
+	}
+	start := strings.Index(s, `id="btn-selftest"`)
+	if start < 0 {
+		t.Fatal("index.html 缺少通道自检按钮 #btn-selftest")
+	}
+	end := strings.IndexByte(s[start:], '>')
+	if end < 0 {
+		t.Fatal("自检按钮没有完整标签")
+	}
+	tag := s[start : start+end]
+	if strings.Contains(tag, "disabled") {
+		t.Fatalf("自检按钮仍是 disabled：%s>", tag)
+	}
+	if !strings.Contains(s, `href="/api/report.md"`) {
+		t.Fatal("导出动作必须直接链到真端点 /api/report.md")
+	}
+	if !strings.Contains(s, `data-view="inquiry">答复卡`) {
+		t.Fatal("导航第一项必须是「答复卡」（Web 是入口，第一屏就是可带走的卡）")
+	}
+
+	b, err := fs.ReadFile(Files(), "app.js")
+	if err != nil {
+		t.Fatalf("读取 app.js 失败: %v", err)
+	}
+	app := string(b)
+	for _, want := range []string{
+		"API('/api/answer')",
+		"API('/api/selftest', { method: 'POST' })",
+		"renderCardView(S.card)",
+		"renderSelfTestPanel()",
+	} {
+		if !strings.Contains(app, want) {
+			t.Fatalf("app.js 缺少真实接线 %q", want)
 		}
 	}
 }

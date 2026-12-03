@@ -12,6 +12,27 @@
 
 ---
 
+## Go `0.2.1-go` — 2026-12-03（Web 为入口）
+
+哥哥拍板：**心之壁以 Web 为入口**（设计稿原写「不以 Web 控制台为入口」作废）。
+
+### 新增
+- `GET /api/answer`：答复卡 JSON（`{"ok":true,"card":{...}}`），与 CLI `--answer` 共用 `answercard.FromStore`，终端与浏览器是同一张卡
+- `GET /api/report.md`：答复卡 Markdown 导出，响应头与 Python 版同契约（`text/markdown` + `attachment; filename="atfield-report-<ts>.md"`）
+- `POST|GET /api/selftest`：跑一次采集通道自检（只读 Probe，不落库），逐通道给可用性 + 不可用原因，单通道 8s 硬超时、并发度 4
+
+### 修复
+- **登录遮罩挡住整个页面**：`.login { display: grid }` 的优先级高于 UA 的 `[hidden] { display: none }`，`hidden=true` 时仍渲染 → 补 `.login[hidden] { display: none }`。这是「Web 打开像一堵登录墙」的真因
+- **顶栏两个摆设按钮**：`自检（不可用）` / `报告（不可用）` 改为真实动作（通道自检 / 导出答复卡），`UI 禁摆设` 铁律
+- **主按钮对比度 3.81:1 → 5.14:1**：深色主题 `--inverse-text` 原为 `#0b0c0e`（画在 `--accent-fill #0b6bd6` 上只有 3.81:1），改为 `#ffffff`
+
+### 变更
+- `buildHistoricalAnswerCard` 收敛为 `answercard.FromStore` 的薄封装，删掉 main.go 里那份重复投影逻辑
+- 导航第一项由「问诊」改名「答复卡」；答复卡页新增动作条（导出 / 自检）与自检结果面板
+- 「原有能力」面板重写为真实端点清单（不再指向不存在的 `/api/selftest`、`/api/report.md`）
+
+---
+
 ## Go `0.2.0-go` — 2026-11-23
 
 ### 新增 · `atfieldd --serve`：从 CLI 骨架变成可常驻服务
