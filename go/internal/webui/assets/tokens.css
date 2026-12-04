@@ -1,46 +1,53 @@
-/* Wing design language v1.2 — 2026-12-04
-   来源：Hermes 首页那个翅膀**只借手法，不借图形**（见 DESIGN-LANGUAGE.md §1）。
-   本文件不再提供任何翅膀组件；Hermes 的翅膀是别人的品牌资产，产品界面不得出现。
-   品牌位 = 产品字标 + 套色微偏；harness 侧由 style.css 接变量与尺寸。 */
-:root{
-  --wing-blue:#0000f2; --fringe-green:#79f200; --fringe-red:#f20000;
+/* 心之壁 · tokens.css —— 品牌语言 v2（见 ../BRAND-LANGUAGE.md）
+   ----------------------------------------------------------------------------
+   取色：logo-full.png（3200×2000，完整标志）逐像素直方图。
+     纸底 #0B0D12（48.2%）· 蓝块 #1E05E6（3.1%）· 蓝版核心 #0500E6（1.2%）
+     绿版叠黑 #3A6D0D（1.1%）· 红版叠黑 #6C080D（0.8%）· 重叠金 #8B6A09（0.5%）
+   纪律：颜色只在本文件；红/绿只用于套色与状态；每屏一个彩色焦点（字标）。
+   线一律 1px，圆角只有 2px / 4px 两档。 */
 
-  --surface-0:#0b0d12; --surface-1:#11141b; --surface-2:#171b24;
-  --ink:#f2f2f2; --ink-2:#a8b0be; --ink-3:#6b7385;
-  --line:rgba(242,242,242,.12); --line-strong:rgba(242,242,242,.28);
+:root {
+  /* 纸与版 */
+  --surface-0: #0B0D12;
+  --surface-1: #11141B;
+  --surface-2: #171B24;
+  --ink: #F2F2F2;
+  --ink-2: #A8B0BE;
+  --ink-3: #7C8496;
+  --line: rgba(242, 242, 242, .12);
+  --line-strong: rgba(242, 242, 242, .28);
 
-  --r-1:2px; --r-2:6px; --r-3:10px;
-  --gutter:24px; --pad-tight:16px; --pad:20px;
-  --row:34px; --row-head:28px;
+  /* 三块版 */
+  --wing-blue: #0000F2;   /* 蓝版原色（核心取样 #0500E6） */
+  --blue-mass: #1E05E6;   /* 蓝块大面积读值 */
+  --fringe-green: #79F200;/* 绿版 */
+  --fringe-red: #F20000;  /* 红版 */
+  --green-ink: #3A6D0D;   /* 绿版叠在纸上：1px 线用，不刺眼 */
+  --red-ink: #6C080D;     /* 红版叠在纸上 */
+  --overprint: #8B6A09;   /* 绿红重叠的油墨色（只在登记，不做装饰面） */
 
-  --ease-settle:cubic-bezier(.2,.8,.2,1); --dur-settle:.6s; --dur-num:.2s;
-  --font-body:-apple-system,"Helvetica Neue",system-ui,"PingFang SC",sans-serif;
-  --font-mono:ui-monospace,"JetBrains Mono",Menlo,monospace;
+  /* 形状：方头刀口，只有两档 */
+  --r-1: 2px;
+  --r-2: 4px;
+  --hair: 1px;
+
+  /* 密度 */
+  --gutter: 24px;
+  --pad-tight: 16px;
+  --pad: 20px;
+  --row: 34px;
+  --row-head: 28px;
+
+  /* 动：全站唯一一处（字标套色 1px→2px / 600ms） */
+  --dur-settle: .6s;
+  --ease-settle: cubic-bezier(.2, .8, .2, 1);
+  --brand-shift: 1px;
+
+  /* 刻线：1px 线 / 6–8px 间距，方头端点。
+     §08 只允许三处：空态（--etch-h）、分隔（不用纹理，用 1px 实线）、侧栏留白（--etch-v）。 */
+  --etch-h: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Cpath d='M0 5.5h6' stroke='%23F2F2F2' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
+  --etch-v: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M7.5 0v8' stroke='%23F2F2F2' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
+
+  --font-body: -apple-system, "Helvetica Neue", system-ui, "PingFang SC", sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
 }
-
-/* 品牌位 = 产品字标 + 1px 套色微偏（错版印刷的暗示）。
-   <span class="brand-word" data-word="心之壁">心之壁</span>
-   绿偏 +1px、红偏 -1px，opacity .18、screen 混合：近黑底上不糊字，又能看出"没对准"。
-   悬停/聚焦把偏移拉到 2px（600ms 回位）——整套语言里唯一的"动"。
-   中文字标不加 letter-spacing（§3），由 .brand-word--zh 覆盖。 */
-.brand-word{position:relative;display:inline-block;font-family:var(--font-body);
-  font-weight:700;line-height:1;text-transform:uppercase;letter-spacing:.08em;color:var(--ink)}
-.brand-word::before,.brand-word::after{content:attr(data-word);position:absolute;inset:0;
-  opacity:.18;mix-blend-mode:screen;pointer-events:none;
-  translate:var(--brand-shift,1px) 0;transition:translate var(--dur-settle) var(--ease-settle)}
-.brand-word::before{color:var(--fringe-green)}
-.brand-word::after{color:var(--fringe-red);translate:calc(-1 * var(--brand-shift,1px)) 0}
-.brand-word:hover,.brand-word:focus-visible{--brand-shift:2px}
-
-/* 字标下方的 1px 短线，同样带一处套色偏（可选，用于侧栏） */
-.brand-rule{position:relative;height:1px;background:var(--line)}
-.brand-rule::before{content:"";position:absolute;left:0;top:-1px;width:28px;height:1px;
-  background:var(--wing-blue);box-shadow:1px 0 0 rgba(121,242,0,.55),-1px 0 0 rgba(242,0,0,.55)}
-
-.stat{font-family:var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:var(--r-1);
-  border:1px solid var(--line);color:var(--ink-2);font-size:12px;line-height:18px}
-.chip--ok{color:var(--fringe-green);border-color:rgba(121,242,0,.32)}
-.chip--bad{color:var(--fringe-red);border-color:rgba(242,0,0,.36)}
-.chip--unknown{color:var(--ink-3);border-style:dashed}
-.rule{height:1px;background:var(--line);border:0}
