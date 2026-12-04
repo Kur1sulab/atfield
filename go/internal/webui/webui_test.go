@@ -134,6 +134,10 @@ func TestFrontendKeepsEvidenceAndUnknownStatesExplicit(t *testing.T) {
 		"hasValue(b.conclusion) ? text(b.conclusion) : '证据不足'",
 		"renderCardEvidence(b)",
 		"data-blindspot",
+		`data-provenance-focus="traceable"`,
+		`data-provenance-focus="unreviewed"`,
+		"evidenceFocus",
+		"focusedEvidenceItems",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("app.js 缺少前端证据契约 %q", want)
