@@ -16,6 +16,8 @@
   --ink-3: #7C8496;
   --line: rgba(242, 242, 242, .12);
   --line-strong: rgba(242, 242, 242, .28);
+  --on-blue: #F2F2F2;
+  --selection: rgba(0, 0, 242, .35);
 
   /* 三块版 */
   --wing-blue: #0000F2;   /* 蓝版原色（核心取样 #0500E6） */
@@ -50,4 +52,32 @@
 
   --font-body: -apple-system, "Helvetica Neue", system-ui, "PingFang SC", sans-serif;
   --font-mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+}
+
+/* 浅色档：纸本，不是深色档反相（BRAND-LANGUAGE.md §09）。
+   纸 #f6f4ef / 墨 #12141a / 线 rgba(18,20,26,.16)；
+   纸上主蓝加深为 #1e05e6，刻线回到黑色 7% 着墨。 */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* 纸与版：面板与页面同纸，需要抬层时只用近纸白 */
+  --surface-0: #f6f4ef;
+  --surface-1: #f6f4ef;
+  --surface-2: #fbfaf7;
+  --ink: #12141a;
+  --ink-2: #4a4f58;
+  --ink-3: #626870; /* 纸本参考 #6d737c 在暖纸上不足 4.5:1。 */
+  --line: rgba(18, 20, 26, .16);
+  --line-strong: rgba(18, 20, 26, .32);
+  --on-blue: #f6f4ef;
+  --selection: rgba(30, 5, 230, .22);
+
+  /* 纸上套色：暗版色相保留，multiply + .22 由品牌字标规则接管 */
+  --wing-blue: #1e05e6;
+  --fringe-green: var(--green-ink);
+  --fringe-red: var(--red-ink);
+
+  /* 黑刻线 7%：只用于空态/侧栏留白；分隔仍是 1px 实线 */
+  --etch-h: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Cpath d='M0 5.5h6' stroke='%2312141a' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
+  --etch-v: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M7.5 0v8' stroke='%2312141a' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
 }
