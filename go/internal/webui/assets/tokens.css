@@ -1,6 +1,7 @@
-/* Wing design language v1 — 2026-12-04
-   来源：Hermes 桌面端 .brand-wing（styles.css:2028-2078）
-   用法：把变量接到各产品既有主题层；不要复制值，不要改造结构。 */
+/* Wing design language v1.2 — 2026-12-04
+   来源：Hermes 首页那个翅膀**只借手法，不借图形**（见 DESIGN-LANGUAGE.md §1）。
+   本文件不再提供任何翅膀组件；Hermes 的翅膀是别人的品牌资产，产品界面不得出现。
+   品牌位 = 产品字标 + 套色微偏；harness 侧由 style.css 接变量与尺寸。 */
 :root{
   --wing-blue:#0000f2; --fringe-green:#79f200; --fringe-red:#f20000;
 
@@ -17,36 +18,25 @@
   --font-mono:ui-monospace,"JetBrains Mono",Menlo,monospace;
 }
 
-/* 品牌翅膀：三层同图，绿/红为套色偏移层。
-   <div class="wing"><i></i><i></i><i></i></div>
-   把 --wing-mask 换成 wing.svg 的 url 或内联 data URI。 */
-.wing{position:relative;isolation:isolate;color:var(--wing-blue);
-  width:min(48rem,100% - 1rem,52vh);aspect-ratio:1008.72/433.61;margin-inline:auto;
-  --wing-mask:none; --wing-pull-x:0px; --wing-pull-y:0px;}
-.wing>*{position:absolute;top:45.957%;left:48.262%;width:50.142%;aspect-ratio:78.1/156.92;
-  background:currentColor;rotate:45deg;translate:-50% -50%;
-  -webkit-mask:var(--wing-mask) center/contain no-repeat;mask:var(--wing-mask) center/contain no-repeat;
-  -webkit-mask-mode:luminance;mask-mode:luminance;}
-.wing>:nth-child(n+2){opacity:.45;mix-blend-mode:color-dodge}
-.wing>:nth-child(2){top:calc(45.957% + 1.296%);left:calc(48.262% + .558%);background:var(--fringe-green);
-  translate:calc(-50% + var(--wing-pull-x)) calc(-50% + var(--wing-pull-y))}
-.wing>:nth-child(3){top:calc(45.957% - .862%);left:calc(48.262% - .928%);background:var(--fringe-red);
-  translate:calc(-50% - var(--wing-pull-x)) calc(-50% - var(--wing-pull-y))}
-.wing:not([data-pulled])>:nth-child(n+2){transition:translate var(--dur-settle) var(--ease-settle)}
+/* 品牌位 = 产品字标 + 1px 套色微偏（错版印刷的暗示）。
+   <span class="brand-word" data-word="心之壁">心之壁</span>
+   绿偏 +1px、红偏 -1px，opacity .18、screen 混合：近黑底上不糊字，又能看出"没对准"。
+   悬停/聚焦把偏移拉到 2px（600ms 回位）——整套语言里唯一的"动"。
+   中文字标不加 letter-spacing（§3），由 .brand-word--zh 覆盖。 */
+.brand-word{position:relative;display:inline-block;font-family:var(--font-body);
+  font-weight:700;line-height:1;text-transform:uppercase;letter-spacing:.08em;color:var(--ink)}
+.brand-word::before,.brand-word::after{content:attr(data-word);position:absolute;inset:0;
+  opacity:.18;mix-blend-mode:screen;pointer-events:none;
+  translate:var(--brand-shift,1px) 0;transition:translate var(--dur-settle) var(--ease-settle)}
+.brand-word::before{color:var(--fringe-green)}
+.brand-word::after{color:var(--fringe-red);translate:calc(-1 * var(--brand-shift,1px)) 0}
+.brand-word:hover,.brand-word:focus-visible{--brand-shift:2px}
 
-/* 小尺寸标志（96–300px）：单色剪影，**不加套色偏移**。
-   原因：retro 翅膀的网点纹理 + 彩色套色在 <300px 会糊成彩色噪点（2026-12-04 五产品截图实测）。
-   容器必须是正方形，比例由 ::before 决定；不要给容器写死高度，否则翅膀会被裁成一条。
-   <div class="wing wing--mark" style="--wing-mark:132px"></div> */
-.wing--mark{position:relative;isolation:isolate;width:var(--wing-mark,132px);aspect-ratio:1;margin:0}
-.wing--mark>*{display:none}
-.wing--mark::before{content:"";position:absolute;top:50%;left:50%;width:47%;height:94%;
-  background:var(--wing-ink,var(--wing-blue));rotate:45deg;translate:-50% -50%;
-  -webkit-mask:var(--wing-mask) center/contain no-repeat;mask:var(--wing-mask) center/contain no-repeat;
-  -webkit-mask-mode:luminance;mask-mode:luminance}
+/* 字标下方的 1px 短线，同样带一处套色偏（可选，用于侧栏） */
+.brand-rule{position:relative;height:1px;background:var(--line)}
+.brand-rule::before{content:"";position:absolute;left:0;top:-1px;width:28px;height:1px;
+  background:var(--wing-blue);box-shadow:1px 0 0 rgba(121,242,0,.55),-1px 0 0 rgba(242,0,0,.55)}
 
-.wordmark{font-family:var(--font-body);font-weight:700;line-height:.9;
-  text-transform:uppercase;letter-spacing:.08em}
 .stat{font-family:var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:var(--r-1);
   border:1px solid var(--line);color:var(--ink-2);font-size:12px;line-height:18px}

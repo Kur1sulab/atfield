@@ -27,7 +27,6 @@ var wantFiles = []string{
 	"index.html",
 	"style.css",
 	"tokens.css",
-	"wing.svg",
 }
 
 func TestEmbedHasAllAssets(t *testing.T) {
@@ -290,79 +289,82 @@ func TestNoExternalAssets(t *testing.T) {
 	}
 }
 
-// TestWingMarkTier：品牌位与登录位走 Mark 档（单色剪影，一层 ::before）。
+// TestBrandWordIsLocalNoWing：品牌位是心之壁自己的字标，不再借用 Hermes 的翅膀。
 //
-// 2026-12-04 修订：Full 档（三层套色 + color-dodge）是给 ≥320px 首屏的；
-// 缩到 96–250px 后套色偏移会把网点蚀刻糊成彩色噪点。所以小尺寸位必须是
-// `.wing wing--mark` 单元素，且父容器不许 overflow:hidden（会把 45° 的四角裁平）。
-func TestWingMarkTier(t *testing.T) {
+// 2026-12-04 修订（DESIGN-LANGUAGE v1.2 §1）：翅膀是 Hermes 的品牌资产，借的只是
+// 手法（蚀刻纹理/错版套色偏移/每屏一个彩色焦点）。界面上不得出现翅膀本身，也不得
+// 改成剪影、单色、描边等"换皮复用"。这条用例钉住四件事：
+//  1. 资源里不得出现 wing.svg / --wing-mask / .wing 组件类 / luminance mask；
+//  2. 品牌位（侧栏顶栏 + 登录卡片）必须用 .brand-word，且 data-word 与可见文字一致；
+//  3. 套色微偏只能落在字标伪元素上（绿 +1px / 红 -1px，screen 混合）；
+//  4. embed 清单里不再有 wing.svg —— 文件删了，清单留着会让人再拷回来。
+func TestBrandWordIsLocalNoWing(t *testing.T) {
+	for _, name := range []string{"index.html", "style.css", "tokens.css", "app.js"} {
+		b, err := fs.ReadFile(Files(), name)
+		if err != nil {
+			t.Fatalf("读取 %s 失败: %v", name, err)
+		}
+		s := string(b)
+		for _, banned := range []string{
+			"wing.svg", "--wing-mask", `class="wing`, "mask-mode", "catalog-wing",
+		} {
+			if strings.Contains(s, banned) {
+				t.Fatalf("%s 仍出现 %q：翅膀图形（含剪影/描边改写）是 Hermes 的品牌资产，界面不得出现", name, banned)
+			}
+		}
+	}
+
+	for _, p := range List() {
+		if strings.Contains(p, "wing") {
+			t.Fatalf("embed 里还有 %s：翅膀文件已删，不能留在发布清单", p)
+		}
+	}
+
+	idx := string(IndexHTML())
+	if n := strings.Count(idx, `class="brand-word`); n != 2 {
+		t.Fatalf("index.html .brand-word %d 处：侧栏品牌位一处，登录卡片一处", n)
+	}
+	if n := strings.Count(idx, `data-word="心之壁"`); n != 2 {
+		t.Fatalf("index.html data-word=\"心之壁\" %d 处：套色伪元素靠它复制字标", n)
+	}
+	if n := strings.Count(idx, ">心之壁</span>"); n != 2 {
+		t.Fatalf("index.html 可见字标 %d 处：字标必须是真的文本（可选中、可读屏），不是背景图", n)
+	}
+	if strings.Contains(idx, "<i></i><i></i><i></i>") {
+		t.Fatal("index.html 仍有三层 <i> 套色层：翅膀结构必须清干净")
+	}
+
 	css, err := fs.ReadFile(Files(), "style.css")
 	if err != nil {
 		t.Fatalf("读取 style.css 失败: %v", err)
 	}
 	s := string(css)
-	if !strings.Contains(s, `url("wing.svg")`) {
-		t.Fatal("style.css 没有引用本地 wing.svg（禁止外部/CDN 翅膀）")
+	word := cssRule(t, s, ".brand-word")
+	if !strings.Contains(word, "position: relative") {
+		t.Fatalf(".brand-word 必须是伪元素的定位上下文：%q", word)
 	}
-	idx := string(IndexHTML())
-	if n := strings.Count(idx, `class="wing wing--mark`); n != 2 {
-		t.Fatalf("index.html Mark 档标志 %d 处：品牌位一处，登录态一处", n)
-	}
-	if strings.Contains(idx, "<i></i><i></i><i></i>") {
-		t.Fatal("Mark 档不允许三层 <i> 套色层：单色剪影只有 ::before 一层")
-	}
-	if strings.Count(idx, `class="wing`) != 2 {
-		t.Fatal("翅膀每屏至多两处（品牌位 + 登录态），不许在数据区重复")
-	}
-
-	brand := cssRule(t, s, ".wing.wing--mark")
-	if !strings.Contains(brand, "aspect-ratio: 1") {
-		t.Fatal("Mark 容器必须是正方形（aspect-ratio: 1）")
-	}
-	if !strings.Contains(brand, "overflow: visible") {
-		t.Fatal("Mark 容器不许 overflow:hidden：45° 翅膀四角会被裁掉")
-	}
-	if !strings.Contains(s, `--wing-mask: url("wing.svg")`) {
-		t.Fatal("style.css 没有把 --wing-mask 指向本地 wing.svg")
-	}
-	markBefore := cssRule(t, s, ".wing--mark::before")
-	if !strings.Contains(markBefore, "var(--wing-mask)") {
-		t.Fatal(".wing--mark::before 没有用 --wing-mask 剪影")
-	}
-	for _, want := range []string{"width: 47%", "height: 94%", "rotate: 45deg", "mask-mode: luminance"} {
-		if !strings.Contains(markBefore, want) {
-			t.Fatalf(".wing--mark::before 缺少 %q（比例/45°/luminance mask 是形状的地基）", want)
+	for _, want := range []string{"attr(data-word)", "mix-blend-mode: screen", "opacity: .18", "var(--brand-shift"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("缺少 %q：套色微偏要靠伪元素复制字标 + screen 低透明度", want)
 		}
 	}
-	if strings.Contains(markBefore, "color-dodge") {
-		t.Fatal("Mark 档不许加 color-dodge 套色")
+	if !strings.Contains(s, "color: var(--fringe-green)") || !strings.Contains(s, "color: var(--fringe-red)") {
+		t.Fatal("套色微偏必须落在 --fringe-green / --fringe-red 两层上")
+	}
+	if got := cssRule(t, s, ".brand-word--zh"); !strings.Contains(got, "letter-spacing: 0") {
+		t.Fatalf("中文字标不加字距（字距一拉就散）：%q", got)
+	}
+	rule := cssRule(t, s, ".brand-rule")
+	if !strings.Contains(rule, "height: 1px") {
+		t.Fatalf(".brand-rule 必须是 1px 短线：%q", rule)
+	}
+	if !strings.Contains(s, "box-shadow: 1px 0 0 rgba(121, 242, 0, .55)") {
+		t.Fatal(".brand-rule 缺少绿/红极细偏：字标下的线是套色的一部分")
 	}
 
-	if got := cssRule(t, s, ".wing--brand"); !strings.Contains(got, "--wing-mark: 112px") {
-		t.Fatalf("侧栏品牌位标志应为 112px：%q", got)
-	}
-	if got := cssRule(t, s, ".wing--brand"); strings.Contains(got, "overflow") || strings.Contains(got, "height:") {
-		t.Fatalf("品牌位容器不许写死 height / overflow（裁切来源）：%q", got)
-	}
-	if got := cssRule(t, s, ".wing--login"); !strings.Contains(got, "--wing-mark: 96px") {
-		t.Fatalf("登录位标志应为 96px：%q", got)
-	}
-
-	// Full 档纪律：容器按比例撑开，禁止写死 height（写死 = 翅膀被裁成一条）。
-	full := cssRule(t, s, ".wing")
-	if !strings.Contains(full, "aspect-ratio: 1008.72 / 433.61") {
-		t.Fatal("Full 档必须保留 aspect-ratio: 1008.72 / 433.61")
-	}
-	if strings.Contains(full, "\n  height:") || strings.Contains(full, ";height:") {
-		t.Fatalf("Full 档容器禁止写死 height：%q", full)
-	}
-
-	// 品牌行的间距与左内边距：标志不贴边、字标不贴标志。
-	if got := cssRule(t, s, ".brand"); !strings.Contains(got, "gap: 16px") {
-		t.Fatalf("品牌位标志与字标间距必须是 16px：%q", got)
-	}
+	// 品牌区留白：侧栏左内边距保证字标不贴边。
 	if got := cssRule(t, s, ".sidebar"); !strings.Contains(got, "padding: 18px 20px 16px") {
-		t.Fatalf("侧栏左内边距不足 20px，标志会贴边：%q", got)
+		t.Fatalf("侧栏左内边距不足 20px，字标会贴边：%q", got)
 	}
 }
 
