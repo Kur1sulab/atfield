@@ -26,20 +26,21 @@
   --topbar-h: 56px;
 }
 
-/* 浅色档：只为不删「主题切换」这个既有功能而保留。
-   同一套结构（三档面/三档字/1px 线），不引入渐变；默认与首屏永远是暗色。 */
-:root[data-theme="light"] {
-  color-scheme: light;
-  --surface-0: #EDEDED;
-  --surface-1: #F6F6F6;
-  --surface-2: #FFFFFF;
-  --ink: #0B0D12;
-  --ink-2: #3E4653;
-  --ink-3: #5C6474;
-  --line: rgba(11, 13, 18, .14);
-  --line-strong: rgba(11, 13, 18, .32);
-  --etch-h: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Cpath d='M0 5.5h6' stroke='%230B0D12' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
-  --etch-v: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M7.5 0v8' stroke='%230B0D12' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
+/* 浅色纸本：字标套色是叠印，不是屏幕发光；中文仍零字距。 */
+:root[data-theme="light"] .brand-word::before,
+:root[data-theme="light"] .brand-word::after {
+  opacity: .22;
+  mix-blend-mode: multiply;
+}
+
+:root[data-theme="light"] .brand-rule::before {
+  box-shadow: none;
+}
+
+/* 浅色纸本：顶部只保留 1px 纸墨线，不让深色档的红/绿装饰线抢焦点。 */
+:root[data-theme="light"] .topbar::before,
+:root[data-theme="light"] .topbar::after {
+  content: none;
 }
 
 * { box-sizing: border-box; }
@@ -70,7 +71,8 @@ a {
   text-underline-offset: 3px;
 }
 a:hover { color: var(--ink); }
-::selection { background: rgba(0, 0, 242, .35); }
+::selection { background: var(--selection); }
+:root[data-theme="light"] ::selection { color: var(--ink); }
 
 /* §02：数字、哈希、时间、端口、ID 全部等宽 + tabular-nums，刷新不抖宽 */
 .num, .stat, time, code, kbd, samp, pre {
@@ -83,7 +85,7 @@ a:hover { color: var(--ink); }
 .skip-link {
   position: fixed; z-index: 60; left: var(--pad); top: -60px;
   padding: 6px 12px; border-radius: var(--r-1);
-  background: var(--wing-blue); color: #F2F2F2; font-size: 12px;
+  background: var(--wing-blue); color: var(--on-blue); font-size: 12px;
 }
 .skip-link:focus { top: 12px; text-decoration: none; }
 
@@ -188,6 +190,7 @@ a:hover { color: var(--ink); }
 }
 .theme-picker button:hover { color: var(--ink); border-color: var(--line-strong); }
 .theme-picker button[aria-pressed="true"] { color: var(--ink); border-color: var(--line-strong); }
+:root[data-theme="light"] .theme-picker button[aria-pressed="true"] { font-weight: 700; }
 
 .main { min-width: 0; }
 

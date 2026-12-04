@@ -368,12 +368,90 @@ func TestBrandWordIsLocalNoWing(t *testing.T) {
 	}
 }
 
-// cssRule 取出 style.css 里某条规则的声明块（精确匹配选择器 + " {"）。
+func TestLightPaperThemeContract(t *testing.T) {
+	const light = `:root[data-theme="light"]`
+	tokensBytes, err := fs.ReadFile(Files(), "tokens.css")
+	if err != nil {
+		t.Fatalf("读取 tokens.css 失败: %v", err)
+	}
+	paper := cssRule(t, string(tokensBytes), light)
+	for _, want := range []string{
+		"color-scheme: light",
+		"--surface-0: #f6f4ef",
+		"--surface-1: #f6f4ef",
+		"--surface-2: #fbfaf7",
+		"--ink: #12141a",
+		"--ink-2: #4a4f58",
+		"--ink-3: #626870",
+		"--line: rgba(18, 20, 26, .16)",
+		"--line-strong: rgba(18, 20, 26, .32)",
+		"--wing-blue: #1e05e6",
+	} {
+		if !strings.Contains(paper, want) {
+			t.Fatalf("tokens.css 缺少浅色纸本契约 %q", want)
+		}
+	}
+	if n := strings.Count(paper, "stroke='%2312141a' stroke-opacity='.07'"); n != 2 {
+		t.Fatalf("横、竖刻线都须用 7%% 黑墨，找到 %d 种", n)
+	}
+
+	cssBytes, err := fs.ReadFile(Files(), "style.css")
+	if err != nil {
+		t.Fatalf("读取 style.css 失败: %v", err)
+	}
+	css := string(cssBytes)
+	for _, rule := range []struct {
+		selector string
+		wants    []string
+	}{
+		{" .brand-word::after", []string{"mix-blend-mode: multiply", "opacity: .22"}},
+		{" .brand-rule::before", []string{"box-shadow: none"}},
+		{" .topbar::after", []string{"content: none"}},
+	} {
+		block := cssRule(t, css, light+rule.selector)
+		for _, want := range rule.wants {
+			if !strings.Contains(block, want) {
+				t.Fatalf("%s 缺少浅色纸本契约 %q", rule.selector, want)
+			}
+		}
+	}
+	if picker := cssRule(t, css, ".theme-picker button"); !strings.Contains(picker, "border: 1px solid var(--line)") {
+		t.Fatal("主题开关须用 1px 纸墨线")
+	}
+
+	idx := string(IndexHTML())
+	for _, want := range []string{
+		`id="theme-picker"`,
+		`data-theme="dark" aria-label="深色主题" aria-pressed="true"`,
+		`data-theme="light" aria-label="浅色主题" aria-pressed="false"`,
+		`localStorage.getItem('atfield.theme')`,
+	} {
+		if !strings.Contains(idx, want) {
+			t.Fatalf("主题开关缺少 %q", want)
+		}
+	}
+
+	if strings.Contains(css, "linear-gradient") || strings.Contains(css, "radial-gradient") || strings.Contains(css, "text-shadow") {
+		t.Fatal("纸本样式不得引入渐变或文字阴影")
+	}
+	appBytes, err := fs.ReadFile(Files(), "app.js")
+	if err != nil {
+		t.Fatalf("读取 app.js 失败: %v", err)
+	}
+	app := string(appBytes)
+	for _, want := range []string{"localStorage.setItem('atfield.theme', selected)", "let theme = 'dark';"} {
+		if !strings.Contains(app, want) {
+			t.Fatalf("主题持久化缺少 %q", want)
+		}
+	}
+}
+
+// cssRule 取出某条规则的声明块（精确匹配选择器 + " {").
 func cssRule(t *testing.T, css, selector string) string {
 	t.Helper()
 	start := strings.Index(css, "\n"+selector+" {")
 	if start < 0 {
-		t.Fatalf("style.css 缺少规则 %s", selector)
+		t.Fatalf("缺少 CSS 规则 %s", selector)
 	}
 	end := strings.IndexByte(css[start:], '}')
 	if end < 0 {
