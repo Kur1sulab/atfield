@@ -1,22 +1,24 @@
 @charset "UTF-8";
 
 /* ============================================================================
-   心之壁 AT Field · Wing 设计语言（v1，2026-12-04）
+   心之壁 AT Field · 品牌语言 v2（2026-12-04）
+   参照 products-design/wing-language/logo-full.png（完整标志）+ wing-detail.png
+   规则全文与图上坐标：../BRAND-LANGUAGE.md
    ----------------------------------------------------------------------------
-   纪律（见 products-design/wing-language/DESIGN-LANGUAGE.md）：
-     1. 颜色只有 tokens.css 那 12 个变量；本文件不新造色相。
-     2. 面三档 surface-0/1/2 + 1px line；不用渐变填充、不用发光、不用卡片浮起。
-     3. 数字一律等宽 + tabular-nums；刷新不抖宽。
-     4. 状态按 §7：蓝点＝已验证，绿＝成功，红＝失败/危险，虚线＝未知，1px 进度线＝进行中。
-        警告不用琥珀，用 ink-2 文字 + 1px 虚线边。
-     5. 品牌位是产品自己的字标 + 套色微偏（§1.1）；Hermes 的翅膀是别人的品牌资产，
-        界面里不得出现（剪影/单色/描边等改写同样禁止）。
-     6. 信息密度是产品特征：字段一个都不删。
+   纪律：
+     §01 刻线只有横/竖两个方向，没有斜线装饰。
+     §02 实心核→网点缘：主值 ink、说明 ink-2、元信息 ink-3 且小一档。
+     §03 上沿红、下沿绿，同一块不同时给两色。
+     §04 套色偏移 1px（中文 .6px），指针进入才到 2px。
+     §05 分隔靠留黑 + 1px 线，不靠投影和浮起。
+     §06 一屏一个纵向脊（侧栏），身份信息不散落。
+     §07 圆角只有 2px / 4px，线一律 1px 方头。
+     §08 刻线纹理只在空态 / 分隔 / 侧栏留白，≤ 8% 视口。
+   动效全站只有一处：字标套色 1px→2px / 600ms。
    ========================================================================== */
 
 :root {
   /* 产品尺寸（不是颜色；颜色只在 tokens.css） */
-  /* 232px：品牌位只放字标 + 副行 + 1px 短线，不再需要给标志留 112px。 */
   --sidebar-width: 232px;
   --content-max: 1440px;
   --detail-width: 380px;
@@ -25,8 +27,7 @@
 }
 
 /* 浅色档：只为不删「主题切换」这个既有功能而保留。
-   Wing 的规范是暗色单一主题；浅色沿用同一套结构（三档面/三档字/1px 线），
-   不引入渐变，翅膀仍是 #0000F2。默认与首屏永远是暗色。 */
+   同一套结构（三档面/三档字/1px 线），不引入渐变；默认与首屏永远是暗色。 */
 :root[data-theme="light"] {
   color-scheme: light;
   --surface-0: #EDEDED;
@@ -34,9 +35,11 @@
   --surface-2: #FFFFFF;
   --ink: #0B0D12;
   --ink-2: #3E4653;
-  --ink-3: #6B7385;
+  --ink-3: #5C6474;
   --line: rgba(11, 13, 18, .14);
   --line-strong: rgba(11, 13, 18, .32);
+  --etch-h: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Cpath d='M0 5.5h6' stroke='%230B0D12' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
+  --etch-v: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M7.5 0v8' stroke='%230B0D12' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
 }
 
 * { box-sizing: border-box; }
@@ -55,7 +58,10 @@ button, input { font: inherit; color: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 button:disabled { cursor: not-allowed; color: var(--ink-3); }
+
+/* §07：焦点框 1px、方头，不加圆角 */
 :focus-visible { outline: 1px solid var(--wing-blue); outline-offset: 2px; }
+
 a {
   color: var(--ink-2);
   text-decoration: underline;
@@ -66,10 +72,11 @@ a {
 a:hover { color: var(--ink); }
 ::selection { background: rgba(0, 0, 242, .35); }
 
-/* 等宽数字：计数/哈希/时间/端口/ID 全走这一档 */
+/* §02：数字、哈希、时间、端口、ID 全部等宽 + tabular-nums，刷新不抖宽 */
 .num, .stat, time, code, kbd, samp, pre {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
   letter-spacing: -.01em;
 }
 
@@ -80,26 +87,28 @@ a:hover { color: var(--ink); }
 }
 .skip-link:focus { top: 12px; text-decoration: none; }
 
-/* ---------------------------------------------------------------- 骨架 */
+/* ---------------------------------------------------------------- 骨架 §06 */
 .shell { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100vh; }
 
 .sidebar {
   position: sticky; top: 0; display: flex; flex-direction: column;
-  min-height: 100vh; padding: 18px 20px 16px;
+  height: 100vh; min-height: 100vh; overflow-y: auto;
+  padding: 18px 20px 16px;
   background: var(--surface-1);
   border-right: 1px solid var(--line);
 }
 
 /* 品牌位：产品自己的字标 + 套色微偏。每屏只有这一处彩色焦点。
-   左侧 20px 由 .sidebar 的内边距提供。中文字标不加 letter-spacing（§3：字距一拉就散）。 */
+   §07 中文字标 700、字距 0；§04 偏移 .6px（汉字笔画密，1px 会被读成重影）。 */
 .brand {
   display: grid; gap: 6px; align-content: start;
   padding: 0 0 18px;
 }
 .brand-word {
   position: relative; display: inline-block;
-  font-family: var(--font-body); font-weight: 700; line-height: 1;
+  font-family: var(--font-body); font-weight: 700; line-height: 1; font-size: 22px;
   text-transform: uppercase; letter-spacing: .08em; color: var(--ink);
+  width: fit-content;
 }
 .brand-word::before, .brand-word::after {
   content: attr(data-word); position: absolute; inset: 0;
@@ -109,17 +118,17 @@ a:hover { color: var(--ink); }
 }
 .brand-word::before { color: var(--fringe-green); }
 .brand-word::after { color: var(--fringe-red); translate: calc(-1 * var(--brand-shift, 1px)) 0; }
+/* 全站唯一动效：套色从 1px 拉到 2px，600ms 回位 */
 .brand-word:hover, .brand-word:focus-visible { --brand-shift: 2px; }
 
-/* 中文字标：26px、零字距、不转大写；汉字笔画密，偏移压到 .6px、透明度 .14，
-   否则 1px 会被读成重影（2026-12-04 截图实测）。 */
 .brand-word--zh {
-  font-size: 26px; letter-spacing: 0; text-transform: none; --brand-shift: .6px;
+  font-size: 26px; font-weight: 700; letter-spacing: 0; text-transform: none;
+  --brand-shift: .6px;
 }
 .brand-word--zh::before, .brand-word--zh::after { opacity: .14; }
 .brand-word--login { font-size: 30px; margin: 0 0 2px; }
 
-/* 字标下方 1px 短线，两端带一处绿/红极细偏（§1.1 的 .brand-rule）。 */
+/* 字标下方 1px 短线：28px 蓝段两端各 1px 绿/红（§04 的错版落在线上） */
 .brand-rule {
   position: relative; display: block; height: 1px; background: var(--line);
 }
@@ -130,31 +139,42 @@ a:hover { color: var(--ink); }
 }
 
 .brand-sub {
-  font-family: var(--font-mono); font-size: 10px; line-height: 1.2;
-  letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3);
-  /* 两行各自成行：窄侧栏塞不下「AT FIELD / 事件态势」，拆成两个 span 分两行。 */
-  display: grid; gap: 2px;
+  font-family: var(--font-mono); font-size: 9px; line-height: 1.3;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3);
+  display: grid; gap: 3px;
 }
 .brand-sub > span { white-space: nowrap; }
 
 .nav { display: grid; gap: 1px; margin-top: 16px; }
 .nav-link {
-  display: flex; align-items: center; min-height: var(--row);
-  padding: 0 10px; color: var(--ink-2); font-size: 13px;
+  display: flex; align-items: center; gap: 8px; min-height: var(--row);
+  padding: 0 10px; color: var(--ink-2); font-size: 13px; text-decoration: none;
   border-left: 1px solid transparent; border-radius: 0 var(--r-1) var(--r-1) 0;
 }
 .nav-link:hover { color: var(--ink); background: var(--surface-2); text-decoration: none; }
+/* 选中态是一条 1px 蓝沿，不是色块 */
 .nav-link.active { color: var(--ink); border-left-color: var(--wing-blue); background: var(--surface-2); }
+.nav-index {
+  margin-left: auto; color: var(--ink-3);
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: .08em;
+}
+.nav-link.active .nav-index { color: var(--ink-2); }
 .nav-divider { height: 1px; margin: 12px 0; background: var(--line); }
 
+/* §08 侧栏留白：竖向刻线带（1px 线 / 4px 间距），只此一处，占视口约 1.4% */
+.sidebar-etch {
+  height: 56px; margin-top: auto;
+  background-image: var(--etch-v); background-position: 0 0;
+}
+
 .sidebar-footer {
-  margin-top: auto; display: grid; gap: 12px; padding-top: 16px;
+  margin-top: 14px; display: grid; gap: 12px; padding-top: 12px;
   border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12px;
 }
 .connection { display: flex; align-items: center; gap: 8px; }
-/* §7：点只有三种语义——蓝（正常）/ 绿（成功）/ 红（失败）；未知是虚线环 */
+/* §07 状态只用点：蓝=正常/已验证，绿=成功，红=失败；未知是虚线方点 */
 .status-dot {
-  width: 7px; height: 7px; flex: none; border-radius: 50%;
+  width: 7px; height: 7px; flex: none; border-radius: 0;
   border: 1px dashed var(--ink-3); background: transparent;
 }
 .status-dot.live { background: var(--wing-blue); border: 1px solid var(--wing-blue); }
@@ -171,13 +191,18 @@ a:hover { color: var(--ink); }
 
 .main { min-width: 0; }
 
+/* ------------------------------------------------------- 顶栏 §03 上红下绿 */
 .topbar {
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; gap: 16px;
   min-height: var(--topbar-h); padding: 8px var(--gutter-side);
   background: var(--surface-0); border-bottom: 1px solid var(--line);
 }
-.topbar-title { display: grid; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.topbar::before,
+.topbar::after { content: ""; position: absolute; height: 1px; width: 160px; }
+.topbar::before { left: var(--gutter-side); top: 0; background: var(--fringe-red); opacity: .6; }
+.topbar::after { right: var(--gutter-side); bottom: -1px; background: var(--fringe-green); opacity: .55; }
+.topbar-title { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .topbar-title > span:last-child {
   overflow-wrap: anywhere; font-family: var(--font-mono);
   font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink);
@@ -186,15 +211,26 @@ a:hover { color: var(--ink); }
 .topbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; flex: none; }
 .build { color: var(--ink-3); font-size: 11px; }
 
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px;
+  border-radius: var(--r-1); border: 1px solid var(--line);
+  color: var(--ink-2); font-size: 12px; line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.chip--ok { color: var(--fringe-green); border-color: rgba(121, 242, 0, .32); }
+.chip--bad { color: var(--fringe-red); border-color: rgba(242, 0, 0, .36); }
+.chip--unknown { color: var(--ink-3); border-style: dashed; }
+
+/* ---------------------------------------------------------------- 控件 §07 */
 .button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 28px; padding: 0 10px; font-size: 12px;
-  color: var(--ink-2); background: transparent;
+  color: var(--ink-2); background: transparent; text-decoration: none;
   border: 1px solid var(--line-strong); border-radius: var(--r-1);
-  transition: color 120ms var(--ease-settle), border-color 120ms var(--ease-settle), background 120ms var(--ease-settle);
 }
 .button:hover { color: var(--ink); border-color: var(--ink-3); background: var(--surface-2); text-decoration: none; }
 .button.primary { color: var(--ink); background: var(--surface-2); border-color: var(--line-strong); font-weight: 600; }
+/* 主按钮前一枚 4px 蓝色套准块 */
 .button.primary::before { content: ""; width: 4px; height: 4px; background: var(--wing-blue); }
 .button.primary:hover { color: var(--ink); background: var(--surface-2); border-color: var(--ink-3); }
 .button.quiet { color: var(--ink-2); border-color: var(--line); }
@@ -207,42 +243,49 @@ a:hover { color: var(--ink); }
   padding: 28px var(--gutter-side) 64px;
 }
 
-/* ---------------------------------------------------------------- 标题 */
-.section-heading { max-width: 860px; margin-bottom: 24px; }
+/* ---------------------------------------------------------------- 标题 §02 */
+.section-heading { max-width: 100%; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .section-heading h1 {
-  margin: 6px 0 8px; color: var(--ink);
+  margin: 7px 0 7px; color: var(--ink);
   font-size: 30px; font-weight: 700; line-height: .95; letter-spacing: 0;
 }
 .section-heading p:last-child { max-width: 720px; margin: 0; color: var(--ink-2); font-size: 13px; }
 .eyebrow {
   margin: 0; color: var(--ink-3);
-  font-family: var(--font-mono); font-size: 11px; line-height: 1.3;
-  letter-spacing: .12em; text-transform: uppercase;
+  font-family: var(--font-mono); font-size: 10px; line-height: 1.3;
+  letter-spacing: .16em; text-transform: uppercase;
 }
 
-/* ---------------------------------------------------------------- 面 */
+/* ---------------------------------------------------------------- 面 §05 */
 .answer-card, .panel, .state-panel, .receipt-head, .filter-bar {
   background: var(--surface-1);
   border: 1px solid var(--line);
   border-radius: var(--r-2);
 }
 .panel { padding: var(--pad-tight) var(--pad); margin-top: 16px; }
+/* 嵌套面板（墙面判读里的「关联记录」）压平：只用一条上沿，不再套一层框（§05） */
+.panel .panel { margin-top: 10px; padding: 0; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.panel .panel .panel-heading { min-height: 26px; }
 .panel-heading {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
   min-height: var(--row-head); padding-bottom: 8px;
   border-bottom: 1px solid var(--line-strong);
 }
 .panel h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
-.panel h2::before { content: ""; }
+/* 面板标题前 10px 蓝沿：套准记号，不动字号 */
+.panel h2::before {
+  content: ""; display: inline-block; width: 10px; height: 1px;
+  margin-right: 8px; vertical-align: 4px; background: var(--wing-blue);
+}
 
-/* 答复卡结论 */
+/* 答复卡结论：一屏最大的实心字（§02 的实心核） */
 .answer-card {
   display: flex; justify-content: space-between; gap: 32px;
   padding: var(--pad); margin-bottom: 16px;
 }
 .answer-card h2 {
   margin: 4px 0 6px; color: var(--ink); font-size: 34px; font-weight: 700;
-  line-height: .95; letter-spacing: .02em;
+  line-height: .95; letter-spacing: 0;
 }
 .answer-card p { margin: 0; max-width: 680px; color: var(--ink-2); font-size: 13px; }
 .answer-meta {
@@ -258,7 +301,7 @@ a:hover { color: var(--ink); }
 }
 .answer-meta > span code { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
 
-/* ------------------------------------------------- 证据来源分离（四条） */
+/* --------------------------------------------- 证据来源分离（§05 1px 黑缝） */
 .provenance-strip {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px; margin: 0 0 16px;
@@ -270,14 +313,16 @@ a:hover { color: var(--ink); }
   display: grid; align-content: start; gap: 6px; min-width: 0;
   padding: 12px 14px; text-align: left; background: var(--surface-1);
   border-radius: 0;
-  transition: background 120ms var(--ease-settle);
 }
 .provenance-tile:hover { background: var(--surface-2); }
 .provenance-label {
   color: var(--ink-3); font-family: var(--font-mono);
   font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
 }
-.provenance-value { color: var(--ink); font-size: 24px; line-height: 1.1; }
+.provenance-value {
+  color: var(--ink); font-size: 28px; line-height: 1.05;
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+}
 .provenance-sources {
   display: flex; gap: 4px; min-width: 0; color: var(--ink-3);
   font-size: 11px; white-space: nowrap; overflow: hidden;
@@ -285,7 +330,7 @@ a:hover { color: var(--ink); }
 .provenance-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .provenance-source + .provenance-source::before { content: '·'; margin-right: 4px; color: var(--ink-3); }
 
-/* ------------------------------------------------------------- 五堵墙 */
+/* ------------------------------------------------------------- 五堵墙 §03 */
 .wall-strip {
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 1px; margin-bottom: 16px; background: var(--line);
@@ -293,47 +338,67 @@ a:hover { color: var(--ink); }
 }
 .wall-chip {
   display: grid; gap: 8px; align-content: start;
-  min-height: 108px; padding: 12px 14px; text-align: left; background: var(--surface-1);
-  border: 0; border-radius: 0;
+  min-height: 96px; padding: 12px 14px; text-align: left; background: var(--surface-1);
+  border: 0; border-top: 1px solid transparent; border-radius: 0;
 }
 .wall-chip:hover, .wall-node:hover { background: var(--surface-2); }
+/* 顶沿跟状态：断开=红、被试探=虚线、无证据=虚线更淡（§03 上沿色） */
+.wall-chip:has(.state-badge[data-state="broken"]) { border-top-color: var(--fringe-red); }
+.wall-chip:has(.state-badge[data-state="warning"]) { border-top: 1px dashed var(--line-strong); }
+.wall-chip:has(.state-badge[data-state="unknown"]) { border-top: 1px dashed var(--line); }
 .wall-index, .wall-node-index {
   color: var(--ink-3); font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
 }
 .wall-chip > span:nth-child(2) { color: var(--ink); font-size: 13px; font-weight: 600; }
 .wall-chip .state-badge { justify-self: start; }
 
-/* 心之壁页：八边形底图保留，但只画 1px 线，不画块。 */
+/* 心之壁页：一张套准版（1px 虚线内框 + 8 枚方头刻痕），不画翅膀、不画色块 */
 .barrier-map {
   position: relative; display: grid; place-items: center;
-  min-height: 470px; padding: 32px; overflow: hidden;
+  min-height: 470px; padding: 48px 32px; overflow: hidden;
   background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r-2);
 }
-.octagon { position: absolute; width: min(46vw, 420px); aspect-ratio: 1; border: 1px solid var(--line); transform: rotate(22.5deg); opacity: .8; }
-.octagon::before, .octagon::after { position: absolute; content: ''; inset: 12%; border: 1px dashed var(--line); }
-.octagon::after { inset: 25%; border-style: dotted; }
-.octagon span {
-  position: absolute; width: 7px; height: 7px; background: var(--surface-0);
-  border: 1px solid var(--line-strong); transform: translate(-50%, -50%) rotate(-22.5deg);
+.octagon { position: absolute; inset: 14px; border: 1px dashed var(--line); }
+.octagon::before { content: ''; position: absolute; inset: 0; border: 0; }
+.octagon::after {
+  content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px;
+  background: var(--line); opacity: .55;
 }
-.octagon span:nth-child(1) { top: 0; left: 50%; } .octagon span:nth-child(2) { top: 15%; left: 85%; } .octagon span:nth-child(3) { top: 50%; left: 100%; } .octagon span:nth-child(4) { top: 85%; left: 85%; } .octagon span:nth-child(5) { top: 100%; left: 50%; } .octagon span:nth-child(6) { top: 85%; left: 15%; } .octagon span:nth-child(7) { top: 50%; left: 0; } .octagon span:nth-child(8) { top: 15%; left: 15%; }
+/* 8 枚刻痕：四边中点短竖线 + 四角方括 */
+.octagon span {
+  position: absolute; width: 1px; height: 9px; background: var(--line-strong);
+  transform: translate(-50%, -50%); border: 0;
+}
+.octagon span:nth-child(1) { top: 0; left: 50%; }
+.octagon span:nth-child(3) { top: 50%; left: 100%; width: 9px; height: 1px; }
+.octagon span:nth-child(5) { top: 100%; left: 50%; }
+.octagon span:nth-child(7) { top: 50%; left: 0; width: 9px; height: 1px; }
+.octagon span:nth-child(2),
+.octagon span:nth-child(4),
+.octagon span:nth-child(6),
+.octagon span:nth-child(8) { width: 6px; height: 6px; background: transparent; }
+.octagon span:nth-child(2) { top: 0; left: 100%; border-top: 1px solid var(--line-strong); border-right: 1px solid var(--line-strong); }
+.octagon span:nth-child(4) { top: 100%; left: 100%; border-bottom: 1px solid var(--line-strong); border-right: 1px solid var(--line-strong); }
+.octagon span:nth-child(6) { top: 100%; left: 0; border-bottom: 1px solid var(--line-strong); border-left: 1px solid var(--line-strong); }
+.octagon span:nth-child(8) { top: 0; left: 0; border-top: 1px solid var(--line-strong); border-left: 1px solid var(--line-strong); }
 
 .wall-nodes { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(180px, 1fr)); gap: 8px; width: min(100%, 860px); }
 .wall-node {
   display: grid; gap: 6px; align-content: start;
   min-height: 128px; padding: 12px 14px; text-align: left;
   color: var(--ink); background: var(--surface-1);
-  border: 1px solid var(--line); border-radius: var(--r-2);
+  border: 1px solid var(--line); border-top-width: 1px; border-radius: var(--r-2);
 }
 .wall-node:nth-child(5) { grid-column: 1 / -1; justify-self: center; width: min(100%, 390px); }
 .wall-node strong { color: var(--ink); font-size: 13px; }
 .wall-node small { color: var(--ink-2); font-size: 12px; line-height: 1.45; }
-/* 墙状态用线型表达，不用整块底色：断开=1px 红左沿，被试探=虚线，无证据=虚线更淡 */
-.wall-state-breached { border-left: 1px solid var(--fringe-red); }
-.wall-state-volatile { border-style: dashed; border-color: var(--line-strong); }
-.wall-state-silent { border-style: dashed; border-color: var(--line); }
+/* 墙状态用沿与线型表达，不用整块底色 */
+.wall-state-guarded { border-top-color: var(--fringe-green); }
+.wall-state-breached { border-top-color: var(--fringe-red); }
+.wall-state-volatile { border-top: 1px dashed var(--line-strong); }
+.wall-state-silent { border-top: 1px dashed var(--line); }
 
-/* §7 状态徽标 */
+/* §07 状态徽标：点 + 1px 边；警告不加第三只颜色 */
 .state-badge {
   display: inline-flex; align-items: center; gap: 6px; width: fit-content;
   min-height: 20px; padding: 0 6px; font-size: 11px; line-height: 18px;
@@ -341,27 +406,27 @@ a:hover { color: var(--ink); }
   border-radius: var(--r-1); white-space: nowrap;
   font-family: var(--font-mono); letter-spacing: .02em;
 }
-.state-symbol { width: 6px; height: 6px; flex: none; border-radius: 50%; border: 1px solid currentColor; background: transparent; }
-/* 已验证 / 正常：ink 文字 + 实心蓝点 */
+.state-symbol { width: 6px; height: 6px; flex: none; border-radius: 0; border: 1px solid currentColor; background: transparent; }
+/* 已验证 / 正常：实心蓝点 */
 .state-badge[data-state="confirmed"] { color: var(--ink); }
-.state-badge[data-state="confirmed"] .state-symbol { background: var(--wing-blue); border-color: var(--wing-blue); }
+.state-badge[data-state="confirmed"] .state-symbol { background: var(--wing-blue); border-color: var(--wing-blue); border-radius: 50%; }
 /* 当前可达：蓝环，未确认 */
 .state-badge[data-state="reachable"] { color: var(--ink-2); }
-.state-badge[data-state="reachable"] .state-symbol { border: 1.5px solid var(--wing-blue); background: transparent; }
-/* 被动线索：灰、实心小点，弱于已验证 */
+.state-badge[data-state="reachable"] .state-symbol { border: 1px solid var(--wing-blue); border-radius: 50%; }
+/* 被动线索：灰实心点，弱于已验证 */
 .state-badge[data-state="passive"] { color: var(--ink-3); border-style: dashed; }
-.state-badge[data-state="passive"] .state-symbol { background: var(--ink-3); border-color: var(--ink-3); }
+.state-badge[data-state="passive"] .state-symbol { background: var(--ink-3); border-color: var(--ink-3); border-radius: 50%; }
 /* 未知 / 未验证：虚线边 + 方点 */
 .state-badge[data-state="unknown"] { color: var(--ink-3); border-style: dashed; }
-.state-badge[data-state="unknown"] .state-symbol { border-radius: 0; transform: rotate(45deg); }
-/* 待复核：警告不用第三只颜色——ink-2 + 1px 虚线 */
+.state-badge[data-state="unknown"] .state-symbol { transform: rotate(45deg); border-style: dashed; }
+/* 待复核：警告不用琥珀，ink-2 + 1px 虚线 */
 .state-badge[data-state="warning"] { color: var(--ink-2); border-style: dashed; }
-.state-badge[data-state="warning"] .state-symbol { border-radius: 0; transform: rotate(45deg); border: 1px dashed currentColor; }
+.state-badge[data-state="warning"] .state-symbol { transform: rotate(45deg); border-style: dashed; }
 /* 已破坏 / 不成立：红点 + 红边 */
 .state-badge[data-state="broken"] { color: var(--fringe-red); border-color: rgba(242, 0, 0, .36); }
-.state-badge[data-state="broken"] .state-symbol { background: var(--fringe-red); border-color: var(--fringe-red); }
+.state-badge[data-state="broken"] .state-symbol { background: var(--fringe-red); border-color: var(--fringe-red); border-radius: 50%; }
 
-/* 墙面判读：表格（34 行高 / 28 表头） */
+/* 墙面判读：34 行高 */
 .wall-table { display: grid; margin-top: 4px; }
 .wall-row {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
@@ -388,7 +453,7 @@ input[type="search"], input[type="text"] {
   border: 1px solid var(--line); border-radius: var(--r-1);
 }
 input::placeholder { color: var(--ink-3); }
-.result-count { margin-left: auto; color: var(--ink-2); font-size: 11px; }
+.result-count { margin-left: auto; color: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
 .focus-note { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 11px; }
 .focus-note::before { content: ""; width: 6px; height: 6px; border: 1px dashed var(--ink-2); }
 
@@ -398,7 +463,7 @@ input::placeholder { color: var(--ink-3); }
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 50%);
   align-items: center; gap: 16px;
   min-height: var(--row); padding: 7px 10px 7px 12px;
-  border-bottom: 1px solid var(--line); border-left: 2px solid transparent;
+  border-bottom: 1px solid var(--line); border-left: 1px solid transparent;
   cursor: pointer;
 }
 .evidence-list > .evidence-line:last-child { border-bottom: 0; }
@@ -451,10 +516,13 @@ input::placeholder { color: var(--ink-3); }
 
 /* ---------------------------------------------------------------- 回执 */
 .receipt-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: var(--pad); }
-.receipt-head h2 { margin: 4px 0 0; font-size: 26px; font-weight: 700; line-height: 1; }
+.receipt-head h2 { margin: 4px 0 0; font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: 0; }
 .receipt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--line); margin-top: 4px; }
 .receipt-stats > div { display: grid; gap: 4px; align-content: start; padding: 12px 0 12px 2px; background: var(--surface-1); }
-.receipt-stats strong { color: var(--ink); font-size: 26px; line-height: 1.05; }
+.receipt-stats strong {
+  color: var(--ink); font-size: 28px; line-height: 1.05;
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+}
 .receipt-stats span { color: var(--ink-3); font-size: 11px; }
 .receipt-meta { display: grid; margin: 6px 0 0; }
 .receipt-meta div {
@@ -478,7 +546,7 @@ input::placeholder { color: var(--ink-3); }
 }
 .selftest-row:last-child, .strength-row:last-child { border-bottom: 0; }
 .selftest-row strong, .strength-row strong { color: var(--ink); font-size: 12px; font-weight: 600; }
-.selftest-mode, .strength-mode { color: var(--ink-3); font-size: 11px; overflow-wrap: anywhere; }
+.selftest-mode, .strength-mode { color: var(--ink-3); font-size: 11px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .selftest-mode code, .strength-mode code { color: var(--ink-3); }
 .selftest-row p, .strength-row p {
   grid-column: 1 / -1; margin: 0 0 2px; color: var(--ink-2);
@@ -486,6 +554,7 @@ input::placeholder { color: var(--ink-3); }
 }
 .selftest-row[data-state="unknown"] .selftest-mode, .strength-row[data-state="unknown"] .strength-mode { color: var(--ink-3); }
 
+/* 平台差异：Windows / macOS / Linux 取证面不同，照实显示，不折算成守住 */
 .platform-note {
   display: grid; gap: 6px; margin: 10px 0 0; padding: 10px 12px;
   border: 1px dashed var(--line-strong); border-radius: var(--r-1);
@@ -500,29 +569,28 @@ input::placeholder { color: var(--ink-3); }
   padding: 32px; min-height: 200px;
 }
 .state-panel h1, .state-panel h2, .state-panel p { margin: 0; }
-.state-panel h1, .state-panel h2 { color: var(--ink); font-size: 18px; font-weight: 700; }
+.state-panel h1, .state-panel h2 { color: var(--ink); font-size: 18px; font-weight: 700; letter-spacing: 0; }
 .state-panel p { color: var(--ink-2); font-size: 12px; }
-.state-kicker {
-  color: var(--ink-2) !important; font-family: var(--font-mono);
-  font-size: 10px !important; letter-spacing: .12em; text-transform: uppercase;
+.state-panel .state-kicker {
+  color: var(--ink-2); font-family: var(--font-mono);
+  font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
   padding: 1px 6px; border: 1px dashed var(--line-strong); border-radius: var(--r-1);
 }
 .empty-state { border-style: dashed; }
-.empty-state::before { content: ""; display: none; }
+/* §08 空态刻线：横向 1px 线 / 4px 间距，420×72，占视口约 2.3% */
+.empty-state::after {
+  content: ""; display: block; width: min(100%, 420px); height: 72px;
+  margin-top: 8px; background-image: var(--etch-h); background-position: 0 0;
+}
 
-/* §7 进行中：1px 方头进度线，不做转圈 */
+/* 进行中：方头细线（静态，不转圈；全站唯一动效留给字标） */
 .progress-line {
   position: relative; display: block; width: 160px; height: 1px;
-  background: var(--line-strong); overflow: hidden;
+  background: var(--line-strong);
 }
-.progress-line > i {
-  position: absolute; inset: 0 auto 0 0; width: 42%;
-  background: var(--wing-blue);
-  animation: progress 1.4s cubic-bezier(.2,.8,.2,1) infinite;
-}
-@keyframes progress { 0% { transform: translateX(-100%); } 100% { transform: translateX(240%); } }
-.spinner { display: block; width: 160px; height: 1px; background: var(--line-strong); position: relative; overflow: hidden; }
-.spinner::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 42%; background: var(--wing-blue); animation: progress 1.4s cubic-bezier(.2,.8,.2,1) infinite; }
+.progress-line > i { position: absolute; left: 0; top: 0; width: 42%; height: 1px; background: var(--wing-blue); }
+.spinner { display: block; width: 160px; height: 1px; background: var(--line-strong); position: relative; }
+.spinner::after { content: ""; position: absolute; left: 0; top: 0; width: 42%; height: 1px; background: var(--wing-blue); }
 
 .muted-copy { color: var(--ink-2); font-size: 12px; }
 .next-steps { display: grid; gap: 6px; margin: 10px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; }
@@ -534,14 +602,13 @@ input::placeholder { color: var(--ink-3); }
   width: min(100%, var(--detail-width)); height: 100vh;
   padding: var(--pad); overflow: auto;
   background: var(--surface-2); border-left: 1px solid var(--line-strong);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, .55);
-  border-radius: var(--r-3) 0 0 var(--r-3);
+  border-radius: var(--r-2) 0 0 var(--r-2);
 }
 .drawer-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding-bottom: 10px; border-bottom: 1px solid var(--line-strong);
 }
-.drawer-head h2 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; }
+.drawer-head h2 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; letter-spacing: 0; }
 .icon-button {
   min-height: 26px; padding: 0 8px; font-size: 11px; color: var(--ink-2);
   border: 1px solid var(--line); border-radius: var(--r-1);
@@ -559,8 +626,8 @@ input::placeholder { color: var(--ink-3); }
 }
 .toast-message {
   padding: 8px 12px; color: var(--ink); background: var(--surface-2);
-  border: 1px solid var(--line-strong); border-radius: var(--r-1);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, .55); font-size: 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-2);
+  font-size: 12px;
 }
 .toast-message.warning { border-style: dashed; }
 
@@ -574,7 +641,7 @@ input::placeholder { color: var(--ink-3); }
   padding: 28px; background: var(--surface-1);
   border: 1px solid var(--line); border-radius: var(--r-2);
 }
-.login-card h1 { margin: 0 0 6px; color: var(--ink); font-size: 20px; }
+.login-card h1 { margin: 0 0 6px; color: var(--ink); font-size: 20px; letter-spacing: 0; }
 .login-error { min-height: 18px; margin: 0; color: var(--fringe-red); font-size: 12px; }
 .login-note { margin: 0; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 
@@ -582,13 +649,8 @@ input::placeholder { color: var(--ink-3); }
 .degraded-note { border-style: dashed; }
 .degraded-content { margin-top: 16px; }
 
-/* 焦点脉冲：用 1px 蓝线描边，不做扫光 */
-.focus-pulse { animation: focus-pulse 1.2s var(--ease-settle); }
-@keyframes focus-pulse {
-  0% { outline: 1px solid var(--wing-blue); outline-offset: 0; }
-  60% { outline: 1px solid var(--wing-blue); outline-offset: 4px; }
-  100% { outline: 1px solid transparent; outline-offset: 6px; }
-}
+/* 定位到某堵墙：1px 蓝框标出，不做脉冲（动效只有字标一处） */
+.focus-pulse { outline: 1px solid var(--wing-blue); outline-offset: 4px; }
 
 @media (max-width: 1180px) {
   :root { --sidebar-width: 216px; --gutter-side: 20px; }
@@ -600,9 +662,10 @@ input::placeholder { color: var(--ink-3); }
 }
 @media (max-width: 760px) {
   .shell { display: block; }
-  .sidebar { position: static; min-height: 0; border-right: 0; border-bottom: 1px solid var(--line); }
+  .sidebar { position: static; height: auto; min-height: 0; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
   .nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .nav-divider { display: none; }
+  .sidebar-etch { height: 64px; }
   .topbar { flex-wrap: wrap; }
   .wall-strip, .provenance-strip { grid-template-columns: 1fr 1fr; }
   .wall-nodes { grid-template-columns: 1fr; }
@@ -611,8 +674,5 @@ input::placeholder { color: var(--ink-3); }
   .answer-meta { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); padding-top: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 1ms !important; animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important; scroll-behavior: auto !important;
-  }
+  *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; }
 }
