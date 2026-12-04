@@ -111,10 +111,12 @@ a:hover { color: var(--ink); }
 .brand-word::after { color: var(--fringe-red); translate: calc(-1 * var(--brand-shift, 1px)) 0; }
 .brand-word:hover, .brand-word:focus-visible { --brand-shift: 2px; }
 
-/* 中文字标：26px、零字距、不转大写；偏移 1px 在 26px 字面下刚好可见不糊。 */
+/* 中文字标：26px、零字距、不转大写；汉字笔画密，偏移压到 .6px、透明度 .14，
+   否则 1px 会被读成重影（2026-12-04 截图实测）。 */
 .brand-word--zh {
-  font-size: 26px; letter-spacing: 0; text-transform: none;
+  font-size: 26px; letter-spacing: 0; text-transform: none; --brand-shift: .6px;
 }
+.brand-word--zh::before, .brand-word--zh::after { opacity: .14; }
 .brand-word--login { font-size: 30px; margin: 0 0 2px; }
 
 /* 字标下方 1px 短线，两端带一处绿/红极细偏（§1.1 的 .brand-rule）。 */
