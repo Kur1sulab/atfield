@@ -26,6 +26,8 @@ var wantFiles = []string{
 	"favicon.svg",
 	"index.html",
 	"style.css",
+	"tokens.css",
+	"wing.svg",
 }
 
 func TestEmbedHasAllAssets(t *testing.T) {
@@ -264,5 +266,46 @@ func TestHeadAndMethodGuard(t *testing.T) {
 	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", nil))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST 静态路径状态=%d, 期望 405", rec.Code)
+	}
+}
+
+// TestNoExternalAssets 心之壁要能装在断网的目标机上：字体、图标、脚本、翅膀
+// 任何一项走 CDN，控制台在隔离网里就是白屏或裸字体。这里钉住「全部本地」。
+func TestNoExternalAssets(t *testing.T) {
+	for _, name := range []string{"index.html", "style.css", "app.js", "tokens.css"} {
+		b, err := fs.ReadFile(Files(), name)
+		if err != nil {
+			t.Fatalf("读取 %s 失败: %v", name, err)
+		}
+		s := string(b)
+		for _, bad := range []string{
+			"//fonts.google", "googleapis.com", "unpkg.com",
+			"jsdelivr.net", "cdnjs.", "//cdn.",
+			`<script src="http`, `<link rel="stylesheet" href="http`,
+		} {
+			if strings.Contains(s, bad) {
+				t.Fatalf("%s 引用了外部资源 %q：离线目标机会白屏", name, bad)
+			}
+		}
+	}
+}
+
+// TestWingIsLocalAndLayerTriple：Wing 语言的标志是三层同图（本体 + 绿 + 红套色）。
+// 少一层就退化成单色剪影，多一处就违反「每屏至多一处」。
+func TestWingIsLocalAndLayerTriple(t *testing.T) {
+	css, err := fs.ReadFile(Files(), "style.css")
+	if err != nil {
+		t.Fatalf("读取 style.css 失败: %v", err)
+	}
+	if !strings.Contains(string(css), `url("wing.svg")`) {
+		t.Fatal("style.css 没有引用本地 wing.svg（禁止外部/CDN 翅膀）")
+	}
+	idx := string(IndexHTML())
+	marks := strings.Count(idx, `class="wing`)
+	if marks == 0 || marks > 2 {
+		t.Fatalf("index.html 翅膀声明 %d 处：品牌位一处，登录态至多一处", marks)
+	}
+	if strings.Count(idx, "<i></i><i></i><i></i>") != marks {
+		t.Fatal("翅膀必须是三层同图：<i></i><i></i><i></i>")
 	}
 }

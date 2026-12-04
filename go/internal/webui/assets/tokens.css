@@ -1,0 +1,45 @@
+/* Wing design language v1 — 2026-12-04
+   来源：Hermes 桌面端 .brand-wing（styles.css:2028-2078）
+   用法：把变量接到各产品既有主题层；不要复制值，不要改造结构。 */
+:root{
+  --wing-blue:#0000f2; --fringe-green:#79f200; --fringe-red:#f20000;
+
+  --surface-0:#0b0d12; --surface-1:#11141b; --surface-2:#171b24;
+  --ink:#f2f2f2; --ink-2:#a8b0be; --ink-3:#6b7385;
+  --line:rgba(242,242,242,.12); --line-strong:rgba(242,242,242,.28);
+
+  --r-1:2px; --r-2:6px; --r-3:10px;
+  --gutter:24px; --pad-tight:16px; --pad:20px;
+  --row:34px; --row-head:28px;
+
+  --ease-settle:cubic-bezier(.2,.8,.2,1); --dur-settle:.6s; --dur-num:.2s;
+  --font-body:-apple-system,"Helvetica Neue",system-ui,"PingFang SC",sans-serif;
+  --font-mono:ui-monospace,"JetBrains Mono",Menlo,monospace;
+}
+
+/* 品牌翅膀：三层同图，绿/红为套色偏移层。
+   <div class="wing"><i></i><i></i><i></i></div>
+   把 --wing-mask 换成 wing.svg 的 url 或内联 data URI。 */
+.wing{position:relative;isolation:isolate;color:var(--wing-blue);
+  width:min(48rem,100% - 1rem,52vh);aspect-ratio:1008.72/433.61;margin-inline:auto;
+  --wing-mask:none; --wing-pull-x:0px; --wing-pull-y:0px;}
+.wing>*{position:absolute;top:45.957%;left:48.262%;width:50.142%;aspect-ratio:78.1/156.92;
+  background:currentColor;rotate:45deg;translate:-50% -50%;
+  -webkit-mask:var(--wing-mask) center/contain no-repeat;mask:var(--wing-mask) center/contain no-repeat;
+  -webkit-mask-mode:luminance;mask-mode:luminance;}
+.wing>:nth-child(n+2){opacity:.45;mix-blend-mode:color-dodge}
+.wing>:nth-child(2){top:calc(45.957% + 1.296%);left:calc(48.262% + .558%);background:var(--fringe-green);
+  translate:calc(-50% + var(--wing-pull-x)) calc(-50% + var(--wing-pull-y))}
+.wing>:nth-child(3){top:calc(45.957% - .862%);left:calc(48.262% - .928%);background:var(--fringe-red);
+  translate:calc(-50% - var(--wing-pull-x)) calc(-50% - var(--wing-pull-y))}
+.wing:not([data-pulled])>:nth-child(n+2){transition:translate var(--dur-settle) var(--ease-settle)}
+
+.wordmark{font-family:var(--font-body);font-weight:700;line-height:.9;
+  text-transform:uppercase;letter-spacing:.08em}
+.stat{font-family:var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:var(--r-1);
+  border:1px solid var(--line);color:var(--ink-2);font-size:12px;line-height:18px}
+.chip--ok{color:var(--fringe-green);border-color:rgba(121,242,0,.32)}
+.chip--bad{color:var(--fringe-red);border-color:rgba(242,0,0,.36)}
+.chip--unknown{color:var(--ink-3);border-style:dashed}
+.rule{height:1px;background:var(--line);border:0}
