@@ -59,8 +59,8 @@ func (s *Server) handleReportMarkdown(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// selftestRow 一行采集通道自检结果。字段与 CLI --selftest 的 JSON 同名同义。
-type selftestRow struct {
+// SelfTestRow 一行采集通道自检结果。字段与 CLI --selftest 的 JSON 同名同义。
+type SelfTestRow struct {
 	Name      string `json:"name"`
 	Mode      string `json:"mode"`
 	Interval  string `json:"interval"`
@@ -79,11 +79,20 @@ const selftestProbeTimeout = 8 * time.Second
 //
 // 与 Python 版 POST /api/selftest 同语义（admin）；用 GET 也接受，因为这是
 // 纯读操作——拒绝 GET 只会让浏览器地址栏调试变麻烦，不会更安全。
+//
+// 探测实现可由 Config.SelfTest 注入：契约对拍要能在不 fork 本机命令
+// （ps/lsof/log show）的前提下驱动这个端点，否则对拍就得依赖 root 与
+// 真实进程表，换台机器数字就变。
 func (s *Server) handleSelfTest(w http.ResponseWriter, r *http.Request) {
 	if s.guard(w, r, "admin") == nil {
 		return
 	}
-	rows := runSelfTest()
+	var rows []SelfTestRow
+	if s.cfg.SelfTest != nil {
+		rows = s.cfg.SelfTest()
+	} else {
+		rows = runSelfTest()
+	}
 	available := 0
 	for _, row := range rows {
 		if row.Available {
@@ -104,9 +113,9 @@ func (s *Server) handleSelfTest(w http.ResponseWriter, r *http.Request) {
 //
 // 并发度限 4：这些 Probe 大多要 fork 外部命令，全量并发会把本机压出抖动，
 // 反而制造假「不可用」。
-func runSelfTest() []selftestRow {
+func runSelfTest() []SelfTestRow {
 	builders := collector.Registry()
-	rows := make([]selftestRow, len(builders))
+	rows := make([]SelfTestRow, len(builders))
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 	for i, build := range builders {
@@ -120,7 +129,7 @@ func runSelfTest() []selftestRow {
 			c := build(collector.Config{})
 			defer func() { _ = c.Close() }()
 
-			row := selftestRow{Name: c.Name(), Mode: c.Mode(), Interval: c.Interval().String()}
+			row := SelfTestRow{Name: c.Name(), Mode: c.Mode(), Interval: c.Interval().String()}
 			done := make(chan error, 1)
 			go func() { done <- c.Probe() }()
 			select {

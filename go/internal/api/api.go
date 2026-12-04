@@ -80,6 +80,9 @@ type Config struct {
 	// Collectors 采集器静态画像来源（名字/模式/周期/可用性），供 /api/overview
 	// 的 collectors 行补齐 Python 版就有的那几列；nil 时只输出运行统计。
 	Collectors CollectorInfoSource
+	// SelfTest 采集通道自检实现；nil 时用真实探针 runSelfTest。
+	// 契约对拍注入固定行，避免为了比对一个字段去 fork 本机 ps/lsof。
+	SelfTest func() []SelfTestRow
 	// Version 产品版本；空用 DefaultVersion。
 	Version string
 	// Host / User 展示用；空则取 os.Hostname() / 环境变量。
@@ -133,54 +136,89 @@ func New(cfg Config) *Server {
 	return s
 }
 
+// Route 一条对外注册的 API 路由（方法 + 路径模式）。
+//
+// 它存在的唯一理由是让「契约对拍」拿到 Go 侧真实的注册清单，而不是
+// 从源码里重抄一份（抄的清单迟早会跟注册漂移，那时候对拍就是假绿）。
+// routes() 直接遍历同一张表注册，所以清单与线上路由同源。
+type Route struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+}
+
+// routeSpec 注册项：模式 + 处理函数。
+type routeSpec struct {
+	method  string
+	pattern string
+	handler http.HandlerFunc
+}
+
+// routeSpecs 全部 API 路由。新增端点必须加在这里，否则不会注册。
+func (s *Server) routeSpecs() []routeSpec {
+	return []routeSpec{
+		// 健康 / 版本
+		{"GET", "/api/ping", s.handlePing},
+		{"GET", "/api/version", s.handleVersion},
+
+		// 鉴权现状（auth 未接入时返回开放模式说明）
+		{"GET", "/api/auth/me", s.handleAuthMe},
+
+		// 主体数据
+		{"GET", "/api/overview", s.handleOverview},
+		{"GET", "/api/barrier", s.handleBarrier},
+
+		// 答复卡：Web 是入口（2026-12-03 定），所以卡必须能从浏览器直接取。
+		// /api/report.md 沿用 Python 版路径与响应头，老脚本不用改。
+		{"GET", "/api/answer", s.handleAnswerCard},
+		{"GET", "/api/report.md", s.handleReportMarkdown},
+		{"GET", "/api/selftest", s.handleSelfTest},
+		{"POST", "/api/selftest", s.handleSelfTest},
+		// /api/views：视图层聚合（Go 新增，Python 无）。见 views_api.go 顶部说明。
+		{"GET", "/api/views", s.handleViews},
+		{"GET", "/api/events", s.handleEvents},
+		{"GET", "/api/event", s.handleEventDetail},
+		{"GET", "/api/findings", s.handleFindings},
+		{"GET", "/api/incidents", s.handleIncidents},
+		{"GET", "/api/actions", s.handleActions},
+		{"GET", "/api/tickets", s.handleTickets},
+		{"GET", "/api/timeline", s.handleTimeline},
+		{"GET", "/api/rules", s.handleRules},
+		{"GET", "/api/assets", s.handleAssets},
+		{"GET", "/api/governance", s.handleGovernance},
+
+		// 审计链
+		{"GET", "/api/audit", s.handleAudit},
+		{"GET", "/api/audit/verify", s.handleAuditVerify},
+		{"POST", "/api/audit/verify", s.handleAuditVerify},
+
+		// 实时推送
+		{"GET", "/api/stream", s.handleStream},
+
+		// 封禁执行层
+		{"GET", "/api/firewall", s.handleFirewallStatus},
+		{"POST", "/api/firewall/block", s.handleFirewallBlock},
+		{"POST", "/api/firewall/unblock", s.handleFirewallUnblock},
+		{"POST", "/api/firewall/flush", s.handleFirewallFlush},
+	}
+}
+
+// Routes 返回已注册的 API 路由清单（不含静态资源）。
+func (s *Server) Routes() []Route {
+	specs := s.routeSpecs()
+	out := make([]Route, 0, len(specs))
+	for _, sp := range specs {
+		out = append(out, Route{Method: sp.method, Path: sp.pattern})
+	}
+	return out
+}
+
 // routes 注册路由。用 Go 1.22+ 的方法+路径模式：未知方法自动 405，
 // 更长的模式优先匹配，所以 "/" 上的静态资源不会抢走 /api/*。
 func (s *Server) routes() {
 	m := s.mux
-
-	// 健康 / 版本
-	m.HandleFunc("GET /api/ping", s.handlePing)
-	m.HandleFunc("GET /api/version", s.handleVersion)
-
-	// 鉴权现状（auth 未接入时返回开放模式说明）
-	m.HandleFunc("GET /api/auth/me", s.handleAuthMe)
-
-	// 主体数据
-	m.HandleFunc("GET /api/overview", s.handleOverview)
-	m.HandleFunc("GET /api/barrier", s.handleBarrier)
-
-	// 答复卡：Web 是入口（2026-12-03 定），所以卡必须能从浏览器直接取。
-	// /api/report.md 沿用 Python 版路径与响应头，老脚本不用改。
-	m.HandleFunc("GET /api/answer", s.handleAnswerCard)
-	m.HandleFunc("GET /api/report.md", s.handleReportMarkdown)
-	m.HandleFunc("GET /api/selftest", s.handleSelfTest)
-	m.HandleFunc("POST /api/selftest", s.handleSelfTest)
-	// /api/views：视图层聚合（Go 新增，Python 无）。见 views_api.go 顶部说明。
-	m.HandleFunc("GET /api/views", s.handleViews)
-	m.HandleFunc("GET /api/events", s.handleEvents)
-	m.HandleFunc("GET /api/event", s.handleEventDetail)
-	m.HandleFunc("GET /api/findings", s.handleFindings)
-	m.HandleFunc("GET /api/incidents", s.handleIncidents)
-	m.HandleFunc("GET /api/actions", s.handleActions)
-	m.HandleFunc("GET /api/tickets", s.handleTickets)
-	m.HandleFunc("GET /api/timeline", s.handleTimeline)
-	m.HandleFunc("GET /api/rules", s.handleRules)
-	m.HandleFunc("GET /api/assets", s.handleAssets)
-	m.HandleFunc("GET /api/governance", s.handleGovernance)
-
-	// 审计链
-	m.HandleFunc("GET /api/audit", s.handleAudit)
-	m.HandleFunc("GET /api/audit/verify", s.handleAuditVerify)
-	m.HandleFunc("POST /api/audit/verify", s.handleAuditVerify)
-
-	// 实时推送
-	m.HandleFunc("GET /api/stream", s.handleStream)
-
-	// 封禁执行层
-	m.HandleFunc("GET /api/firewall", s.handleFirewallStatus)
-	m.HandleFunc("POST /api/firewall/block", s.handleFirewallBlock)
-	m.HandleFunc("POST /api/firewall/unblock", s.handleFirewallUnblock)
-	m.HandleFunc("POST /api/firewall/flush", s.handleFirewallFlush)
+	for _, sp := range s.routeSpecs() {
+		m.HandleFunc(sp.method+" "+sp.pattern, sp.handler)
+	}
 
 	// 其余一切：静态资源（/api/ 前缀在 webui 里 404 unknown api）
 	// 未知 /api/* 先过鉴权再 404：Python 也是在 _static 之前统一
