@@ -16,12 +16,15 @@
       document.documentElement.dataset.theme = theme;
     }());
   </script>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
   <div class="login" id="login" hidden>
     <section class="login-card" aria-labelledby="login-title">
+      <span class="brand-word brand-word--zh brand-word--login" data-word="心之壁">心之壁</span>
+      <span class="brand-rule" aria-hidden="true"></span>
       <p class="eyebrow">心之壁 / 本机事件态势</p>
       <h1 id="login-title">需要已有会话</h1>
       <p class="login-error" id="login-err" role="alert"></p>
@@ -33,8 +36,9 @@
   <div class="shell">
     <aside class="sidebar" aria-label="主导航">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">心</span>
-        <div><strong>心之壁</strong><small>事件态势</small></div>
+        <span class="brand-word brand-word--zh" data-word="心之壁" title="心之壁 / AT Field">心之壁</span>
+        <small class="brand-sub"><span>AT FIELD</span><span>事件态势</span></small>
+        <span class="brand-rule" aria-hidden="true"></span>
       </div>
       <nav class="nav" id="nav">
         <a class="nav-link active" href="#inquiry" data-view="inquiry">答复卡</a>
@@ -57,6 +61,10 @@
     <main class="main" id="main" tabindex="-1">
       <header class="topbar">
         <div class="topbar-title"><span class="eyebrow">本机 / 只读观察窗口</span><span id="host">来源未读</span></div>
+        <div class="topbar-meta" aria-label="平台与检测强度">
+          <span class="chip" id="platform-chip">平台 未读</span>
+          <span class="chip chip--unknown" id="strength-chip">检测强度 未读</span>
+        </div>
         <div class="topbar-actions">
           <span class="build" id="build" hidden></span>
           <button class="button quiet" id="btn-refresh" type="button">刷新</button>
@@ -66,7 +74,7 @@
       </header>
       <div class="live-region" id="live-region" role="status" aria-live="polite" aria-atomic="true"></div>
       <section class="content" id="root" aria-busy="true">
-        <div class="state-panel booting"><span class="spinner" aria-hidden="true"></span><h1>正在读取本机证据</h1><p>来源：/api/overview、/api/views、/api/barrier</p></div>
+        <div class="state-panel booting"><span class="progress-line" aria-hidden="true"><i></i></span><h1>正在读取本机证据</h1><p>来源：/api/overview、/api/views、/api/barrier</p></div>
       </section>
     </main>
   </div>

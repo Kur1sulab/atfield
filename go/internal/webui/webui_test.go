@@ -26,6 +26,7 @@ var wantFiles = []string{
 	"favicon.svg",
 	"index.html",
 	"style.css",
+	"tokens.css",
 }
 
 func TestEmbedHasAllAssets(t *testing.T) {
@@ -265,4 +266,118 @@ func TestHeadAndMethodGuard(t *testing.T) {
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST 静态路径状态=%d, 期望 405", rec.Code)
 	}
+}
+
+// TestNoExternalAssets 心之壁要能装在断网的目标机上：字体、图标、脚本、翅膀
+// 任何一项走 CDN，控制台在隔离网里就是白屏或裸字体。这里钉住「全部本地」。
+func TestNoExternalAssets(t *testing.T) {
+	for _, name := range []string{"index.html", "style.css", "app.js", "tokens.css"} {
+		b, err := fs.ReadFile(Files(), name)
+		if err != nil {
+			t.Fatalf("读取 %s 失败: %v", name, err)
+		}
+		s := string(b)
+		for _, bad := range []string{
+			"//fonts.google", "googleapis.com", "unpkg.com",
+			"jsdelivr.net", "cdnjs.", "//cdn.",
+			`<script src="http`, `<link rel="stylesheet" href="http`,
+		} {
+			if strings.Contains(s, bad) {
+				t.Fatalf("%s 引用了外部资源 %q：离线目标机会白屏", name, bad)
+			}
+		}
+	}
+}
+
+// TestBrandWordIsLocalNoWing：品牌位是心之壁自己的字标，不再借用 Hermes 的翅膀。
+//
+// 2026-12-04 修订（DESIGN-LANGUAGE v1.2 §1）：翅膀是 Hermes 的品牌资产，借的只是
+// 手法（蚀刻纹理/错版套色偏移/每屏一个彩色焦点）。界面上不得出现翅膀本身，也不得
+// 改成剪影、单色、描边等"换皮复用"。这条用例钉住四件事：
+//  1. 资源里不得出现 wing.svg / --wing-mask / .wing 组件类 / luminance mask；
+//  2. 品牌位（侧栏顶栏 + 登录卡片）必须用 .brand-word，且 data-word 与可见文字一致；
+//  3. 套色微偏只能落在字标伪元素上（绿 +1px / 红 -1px，screen 混合）；
+//  4. embed 清单里不再有 wing.svg —— 文件删了，清单留着会让人再拷回来。
+func TestBrandWordIsLocalNoWing(t *testing.T) {
+	for _, name := range []string{"index.html", "style.css", "tokens.css", "app.js"} {
+		b, err := fs.ReadFile(Files(), name)
+		if err != nil {
+			t.Fatalf("读取 %s 失败: %v", name, err)
+		}
+		s := string(b)
+		for _, banned := range []string{
+			"wing.svg", "--wing-mask", `class="wing`, "mask-mode", "catalog-wing",
+		} {
+			if strings.Contains(s, banned) {
+				t.Fatalf("%s 仍出现 %q：翅膀图形（含剪影/描边改写）是 Hermes 的品牌资产，界面不得出现", name, banned)
+			}
+		}
+	}
+
+	for _, p := range List() {
+		if strings.Contains(p, "wing") {
+			t.Fatalf("embed 里还有 %s：翅膀文件已删，不能留在发布清单", p)
+		}
+	}
+
+	idx := string(IndexHTML())
+	if n := strings.Count(idx, `class="brand-word`); n != 2 {
+		t.Fatalf("index.html .brand-word %d 处：侧栏品牌位一处，登录卡片一处", n)
+	}
+	if n := strings.Count(idx, `data-word="心之壁"`); n != 2 {
+		t.Fatalf("index.html data-word=\"心之壁\" %d 处：套色伪元素靠它复制字标", n)
+	}
+	if n := strings.Count(idx, ">心之壁</span>"); n != 2 {
+		t.Fatalf("index.html 可见字标 %d 处：字标必须是真的文本（可选中、可读屏），不是背景图", n)
+	}
+	if strings.Contains(idx, "<i></i><i></i><i></i>") {
+		t.Fatal("index.html 仍有三层 <i> 套色层：翅膀结构必须清干净")
+	}
+
+	css, err := fs.ReadFile(Files(), "style.css")
+	if err != nil {
+		t.Fatalf("读取 style.css 失败: %v", err)
+	}
+	s := string(css)
+	word := cssRule(t, s, ".brand-word")
+	if !strings.Contains(word, "position: relative") {
+		t.Fatalf(".brand-word 必须是伪元素的定位上下文：%q", word)
+	}
+	for _, want := range []string{"attr(data-word)", "mix-blend-mode: screen", "opacity: .18", "var(--brand-shift"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("缺少 %q：套色微偏要靠伪元素复制字标 + screen 低透明度", want)
+		}
+	}
+	if !strings.Contains(s, "color: var(--fringe-green)") || !strings.Contains(s, "color: var(--fringe-red)") {
+		t.Fatal("套色微偏必须落在 --fringe-green / --fringe-red 两层上")
+	}
+	if got := cssRule(t, s, ".brand-word--zh"); !strings.Contains(got, "letter-spacing: 0") {
+		t.Fatalf("中文字标不加字距（字距一拉就散）：%q", got)
+	}
+	rule := cssRule(t, s, ".brand-rule")
+	if !strings.Contains(rule, "height: 1px") {
+		t.Fatalf(".brand-rule 必须是 1px 短线：%q", rule)
+	}
+	if !strings.Contains(s, "box-shadow: 1px 0 0 rgba(121, 242, 0, .55)") {
+		t.Fatal(".brand-rule 缺少绿/红极细偏：字标下的线是套色的一部分")
+	}
+
+	// 品牌区留白：侧栏左内边距保证字标不贴边。
+	if got := cssRule(t, s, ".sidebar"); !strings.Contains(got, "padding: 18px 20px 16px") {
+		t.Fatalf("侧栏左内边距不足 20px，字标会贴边：%q", got)
+	}
+}
+
+// cssRule 取出 style.css 里某条规则的声明块（精确匹配选择器 + " {"）。
+func cssRule(t *testing.T, css, selector string) string {
+	t.Helper()
+	start := strings.Index(css, "\n"+selector+" {")
+	if start < 0 {
+		t.Fatalf("style.css 缺少规则 %s", selector)
+	}
+	end := strings.IndexByte(css[start:], '}')
+	if end < 0 {
+		t.Fatalf("规则 %s 没有闭合", selector)
+	}
+	return css[start : start+end]
 }

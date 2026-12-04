@@ -91,6 +91,17 @@ const kindLabel = kind => {
   const value = text(kind);
   return labels[value] || (value && !/^[a-z0-9_.:/-]+$/i.test(value) ? value : '事件记录');
 };
+// 平台与检测强度：同一套结论在不同平台覆盖的取证面不同（Windows 有 ETW/注册表，
+// macOS 需要 root + Full Disk Access 才有 EndpointSecurity，Linux 走 auditd/eBPF）。
+// 这里只做「照实显示」：通道不可用就按未知/盲区展示，不折算成守住，也不弱化差异。
+const PLATFORM_LABEL = { darwin: 'macOS', linux: 'Linux', windows: 'Windows', freebsd: 'FreeBSD' };
+const platformLabel = value => PLATFORM_LABEL[text(value).toLowerCase()] || (hasValue(value) ? text(value) : '未知平台');
+function collectorStrength() {
+  const rows = safeArray(S.overview?.collectors);
+  const available = rows.filter(r => r.available).length;
+  const probed = rows.filter(r => r.probed).length;
+  return { rows, available, probed, total: rows.length };
+}
 const severityLabel = severity => CN.severity[text(severity)] || '信息';
 const findingStateFor = severity => ({ critical: 'broken', high: 'warning', medium: 'warning', low: 'passive', info: 'passive' }[text(severity)] || 'unknown');
 const wallStateLabel = state => CN.wallState[state] || '未知';
@@ -313,7 +324,7 @@ function evidenceLine(item, extraClass = '') {
   const rowState = item.state === 'unknown' ? 'insufficient' : stateClass(item.state);
   return `<article class="evidence-line ${extraClass}" data-state="${rowState}" data-item-id="${esc(item.id)}" tabindex="0">
     <div class="evidence-main"><div class="evidence-label">${esc(cleanLabel(item.label))}</div><div class="evidence-summary">${esc(cleanLabel(item.summary))}</div></div>
-    <div class="evidence-meta"><span>${renderStateBadge(item.state)}</span><span class="evidence-source" title="证据来源：${esc(item.source)}"><span class="source-label">来源</span>${esc(item.source)}</span><span>${esc(fmtTime(item.observedAt))}</span>${raw}</div>
+    <div class="evidence-meta"><span>${renderStateBadge(item.state)}</span><span class="evidence-source" title="证据来源：${esc(item.source)}"><span class="source-label">来源</span>${esc(item.source)}</span><time class="num">${esc(fmtTime(item.observedAt))}</time>${raw}</div>
   </article>`;
 }
 function sectionHeading(kicker, title, copy = '') {
@@ -357,11 +368,11 @@ function sourceMetrics(items) {
 }
 function renderProvenanceStrip(items) {
   const metrics = sourceMetrics(items);
-  const sources = metrics.sourceNames.length ? metrics.sourceNames.slice(0, 3).map(source => `<span class="provenance-source">${esc(source)}</span>`).join('') : '<span class="provenance-source">来源未返回</span>';
-  const extraSources = metrics.sourceNames.length > 3 ? ` 等 ${formatCount(metrics.sourceNames.length)} 路` : '';
+  const sources = metrics.sourceNames.length ? metrics.sourceNames.slice(0, 2).map(source => `<span class="provenance-source">${esc(source)}</span>`).join('') : '<span class="provenance-source">来源未返回</span>';
+  const extraSources = metrics.sourceNames.length > 2 ? `<span class="provenance-source">等 ${formatCount(metrics.sourceNames.length)} 路</span>` : '';
   return `<section class="provenance-strip" aria-label="证据来源分离">
-    <button class="provenance-tile" type="button" data-provenance-view="evidence" title="打开证据链">
-      <span class="provenance-label">证据来源</span><strong class="provenance-value">${metrics.sourceNames.length ? `${formatCount(metrics.sourceNames.length)} 路` : '未知'}</strong><span class="provenance-sources">${sources}${esc(extraSources)}</span>
+    <button class="provenance-tile" type="button" data-provenance-view="evidence" title="打开证据链：${esc(metrics.sourceNames.join(' · ') || '来源未返回')}">
+      <span class="provenance-label">证据来源</span><strong class="provenance-value">${metrics.sourceNames.length ? `${formatCount(metrics.sourceNames.length)} 路` : '未知'}</strong><span class="provenance-sources">${sources}${extraSources}</span>
     </button>
     <button class="provenance-tile" type="button" data-provenance-view="evidence" data-provenance-focus="traceable" title="打开可回溯证据">
       <span class="provenance-label">可回溯对象</span><strong class="provenance-value">${formatCount(metrics.traceable)}</strong><span class="provenance-sources">有原始引用，可继续核对</span>
@@ -389,6 +400,25 @@ function renderSelfTestPanel() {
      <p class="muted-copy">自检是只读 Probe：不落库、不改任何状态。不可用的通道在答复卡里按盲区计，不折算成守住。</p>`,
     'selftest-panel');
 }
+/* 平台差异面板：Windows / macOS / Linux 的检测强度不同，界面必须照实显示。
+   数据只来自 /api/overview.collectors（run 时真实探测结果），没有就写未知。 */
+function renderPlatformBlock() {
+  const st = collectorStrength();
+  const platform = platformLabel(S.card?.platform || S.overview?.platform || S.barrier?.platform);
+  if (!st.total) {
+    return panel('检测强度 · 按平台不同',
+      `<p class="muted-copy">来源没有返回采集通道画像，当前检测强度未知；不要把未知读成全覆盖。</p>`,
+      'platform-panel');
+  }
+  const rows = st.rows.map(r => {
+    const key = r.available ? 'confirmed' : 'unknown';
+    const mode = `${CN.collectorMode[r.mode] || r.mode || '未知模式'} / ${r.interval || '—'} · ${r.name || '未命名通道'}`;
+    return `<div class="strength-row" data-state="${key}"><strong>${esc(CN.collector[r.name] || r.name || '采集通道')}</strong><span class="strength-mode">${esc(mode)}</span>${renderStateBadge(key)}${r.available ? '' : `<p>${esc(r.reason || r.last_error || '采集器没有给出不可用原因')}</p>`}</div>`;
+  }).join('');
+  return panel(`检测强度 · ${st.available}/${st.total} 通道可用`,
+    `<p class="muted-copy">平台 <strong>${esc(platform)}</strong>：同一句结论在不同系统上的取证面不同（Windows 走 ETW/注册表，macOS 需 root 与完全磁盘访问才有 EndpointSecurity，Linux 走 auditd/eBPF）。不可用的通道按盲区计，不折算成守住。</p><div class="strength-list">${rows}</div>`,
+    'platform-panel');
+}
 function renderCardView(card) {
   const walls = safeArray(card.walls);
   const conclusion = hasValue(card.conclusion) ? text(card.conclusion) : '证据不足';
@@ -399,12 +429,13 @@ function renderCardView(card) {
   const steps = safeArray(card.next_steps);
   const blind = safeArray(card.blindspots);
   return `${sectionHeading('01 / 答复卡', '本机入侵自检', '五类攻击面各扫一遍：谁在跑、文件动没动、有没有外连、凭据有没有被动、信号是否异常。下面是结论、证据，以及还不知道的部分。')}
-    <div class="answer-card"><div><p class="eyebrow">结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span>问诊号：${esc(unknown(card.inquiry_id))}</span><span>主机：${esc(unknown(card.host))}</span><span>平台：${esc(unknown(card.platform))}</span><span>生成：${esc(fmtTime(card.generated_at))}</span></div></div>
+    <div class="answer-card"><div><p class="eyebrow">结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span><em>问诊号</em><code>${esc(unknown(card.inquiry_id))}</code></span><span><em>主机</em><code>${esc(unknown(card.host))}</code></span><span><em>平台</em><code>${esc(platformLabel(card.platform))}</code></span><span><em>生成</em><code>${esc(fmtTime(card.generated_at))}</code></span></div></div>
     ${renderProvenanceStrip(S.items)}
-    <div class="wall-strip">${walls.length ? walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.kind)}"><span class="wall-index">${esc(wallLabel(w.kind).slice(0, 1))}</span><span>${esc(wallLabel(w.kind))}</span>${renderWallState(w.state)}</button>`).join('') : emptyState('五堵墙还没有返回', '没有墙状态就是没有证据，不是安全。')}</div>
+    ${walls.length ? `<div class="wall-strip">${walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.kind)}"><span class="wall-index">${esc(wallLabel(w.kind).slice(0, 1))}</span><span>${esc(wallLabel(w.kind))}</span>${renderWallState(w.state)}</button>`).join('')}</div>` : emptyState('五堵墙还没有返回', '没有墙状态就是没有证据，不是安全；等 /api/answer 返回五堵墙后再判读。')}
+    ${renderPlatformBlock()}
     <div class="card-actions"><a class="button primary" href="/api/report.md">导出这张卡（Markdown）</a><button class="button quiet" type="button" data-action="selftest">跑一次通道自检</button></div>
     ${renderSelfTestPanel()}
-    ${panel(`证据（${total} 条${undisplayed > 0 ? `，界面展示 ${total - undisplayed} 条` : ''}）`, renderEvidenceList(cardEvidenceItems(card)), 'evidence-preview')}
+    ${panel(`证据（${total} 条${undisplayed > 0 ? `，界面展示 ${total - undisplayed} 条` : ''}）`, cardEvidenceItems(card).length ? renderEvidenceList(cardEvidenceItems(card)) : emptyState('没有可引用证据', '服务端答复卡没有返回可回溯证据；空证据不等于没有问题。'), 'evidence-preview')}
     ${panel('盲区', renderBlindspotList(blind), 'blindspot-preview')}
     ${panel('下一步', `<ol class="next-steps">${steps.length ? steps.map(step => `<li>${esc(step)}</li>`).join('') : '<li>服务端答复卡没有返回下一步。</li>'}</ol>`, 'next-panel')}`;
 }
@@ -419,7 +450,7 @@ function renderInquiryFallback() {
     ${panel('答复卡来源不可读', 'GET /api/answer 没有返回。下面这张卡由 /api/barrier 派生，缺少问诊号与证据总账。', 'degraded-note')}
     ${renderProvenanceStrip(S.items)}
     <div class="answer-card"><div><p class="eyebrow">当前窗口结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span>主机：${esc(unknown(b.host || o.host, '未知'))}</span><span>平台：${esc(unknown(b.platform || o.platform, '未知'))}</span><span>生成：${esc(fmtTime(b.generated_at || o.now))}</span></div></div>
-    <div class="wall-strip">${walls.length ? walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.key || w.kind)}"><span class="wall-index">${esc((w.cn || wallLabel(w.key || w.kind)).slice(0, 1))}</span><span>${esc(w.cn || wallLabel(w.key || w.kind))}</span>${renderWallState(w.state)}</button>`).join('') : emptyState('五堵墙还没有返回', '没有静态成功数据可代替真实接口。')}</div>
+    ${walls.length ? `<div class="wall-strip">${walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.key || w.kind)}"><span class="wall-index">${esc((w.cn || wallLabel(w.key || w.kind)).slice(0, 1))}</span><span>${esc(w.cn || wallLabel(w.key || w.kind))}</span>${renderWallState(w.state)}</button>`).join('')}</div>` : emptyState('五堵墙还没有返回', '没有静态成功数据可代替真实接口。')}
     ${panel('下一步', `<ol class="next-steps">${steps.length ? steps.map(step => `<li>${esc(step)}</li>`).join('') : '<li>服务端答题卡没有返回下一步。</li>'}</ol>`, 'next-panel')}
     ${panel('答题卡证据', renderCardEvidence(b), 'evidence-preview')}`;
 }
@@ -475,7 +506,7 @@ function renderReceipt() {
     ${panel('总材料', `<div class="receipt-stats"><div><strong>${formatCount(S.items.length)}</strong><span>条证据（去重归一后）</span></div><div><strong>${formatCount(evidence.length)}</strong><span>有材料待核</span></div><div><strong>${formatCount(blind.length)}</strong><span>条登记缺口</span></div></div>`, 'receipt-panel')}
     ${panel('待补材料', blind.length ? renderBlindspotList(blind) : '<p class="muted-copy">当前没有登记盲区。没有登记不等于所有能力已覆盖。</p>', 'receipt-panel')}
     ${panel('未复核 · 不可读', `<p class="muted-copy">${unknownItemsCopy(S.items)}</p>`, 'receipt-panel')}
-    ${panel('验证元数据', `<dl class="receipt-meta"><div><dt>主机</dt><dd>${esc(unknown(o.host))}</dd></div><div><dt>版本</dt><dd>${esc(unknown(o.version))}</dd></div><div><dt>窗口</dt><dd>${esc(fmtTime(b.generated_at || o.now))}</dd></div><div><dt>来源</dt><dd>/api/overview · /api/views · /api/barrier</dd></div></dl>`, 'receipt-panel')}
+    ${panel('验证元数据', `<dl class="receipt-meta"><div><dt>主机</dt><dd>${esc(unknown(o.host))}</dd></div><div><dt>版本</dt><dd>${esc(unknown(o.version))}</dd></div><div><dt>平台 / 强度</dt><dd><span class="num">${esc(platformLabel(S.card?.platform || o.platform || b.platform))}</span> · <span class="num">${collectorStrength().available}/${collectorStrength().total}</span> 通道可用（不同平台覆盖不同）</dd></div><div><dt>窗口</dt><dd>${esc(fmtTime(b.generated_at || o.now))}</dd></div><div><dt>来源</dt><dd>/api/overview · /api/views · /api/barrier</dd></div></dl>`, 'receipt-panel')}
     ${panel('下一步', `<ol class="next-steps">${safeArray(b.next_steps).length ? safeArray(b.next_steps).map(step => `<li>${esc(step)}</li>`).join('') : '<li>保留当前回执，并在同一窗口复核盲区。</li>'}</ol>`, 'receipt-panel')}`;
 }
 function renderLegacy() {
@@ -637,6 +668,15 @@ async function loadData(announceRefresh = false) {
   $('#connection-dot').className = `status-dot ${S.state === 'ready' || S.state === 'empty' ? 'live' : 'degraded'}`;
   $('#connection-text').textContent = S.state === 'ready' ? '来源已读取' : S.state === 'empty' ? '来源为空' : '来源降级 / 未知';
   $('#host').textContent = unknown(S.overview?.host, '主机来源未提供');
+  const st = collectorStrength();
+  const platformChip = $('#platform-chip');
+  if (platformChip) platformChip.textContent = `平台 ${platformLabel(S.card?.platform || S.overview?.platform || S.barrier?.platform)}`;
+  const strengthChip = $('#strength-chip');
+  if (strengthChip) {
+    strengthChip.textContent = st.total ? `检测强度 ${st.available}/${st.total} 通道` : '检测强度 未读';
+    // 状态色只用于「未知」这一处（虚线）；全部可用时回落到灰阶，不跟翅膀抢彩色焦点。
+    strengthChip.className = st.total && st.available === st.total ? 'chip' : 'chip chip--unknown';
+  }
   renderView(S.view);
   if (announceRefresh) announce(S.state === 'ready' ? '已重新读取真实 API' : `真实 API 返回 ${S.state} 状态`);
 }

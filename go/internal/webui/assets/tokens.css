@@ -1,0 +1,46 @@
+/* Wing design language v1.2 — 2026-12-04
+   来源：Hermes 首页那个翅膀**只借手法，不借图形**（见 DESIGN-LANGUAGE.md §1）。
+   本文件不再提供任何翅膀组件；Hermes 的翅膀是别人的品牌资产，产品界面不得出现。
+   品牌位 = 产品字标 + 套色微偏；harness 侧由 style.css 接变量与尺寸。 */
+:root{
+  --wing-blue:#0000f2; --fringe-green:#79f200; --fringe-red:#f20000;
+
+  --surface-0:#0b0d12; --surface-1:#11141b; --surface-2:#171b24;
+  --ink:#f2f2f2; --ink-2:#a8b0be; --ink-3:#6b7385;
+  --line:rgba(242,242,242,.12); --line-strong:rgba(242,242,242,.28);
+
+  --r-1:2px; --r-2:6px; --r-3:10px;
+  --gutter:24px; --pad-tight:16px; --pad:20px;
+  --row:34px; --row-head:28px;
+
+  --ease-settle:cubic-bezier(.2,.8,.2,1); --dur-settle:.6s; --dur-num:.2s;
+  --font-body:-apple-system,"Helvetica Neue",system-ui,"PingFang SC",sans-serif;
+  --font-mono:ui-monospace,"JetBrains Mono",Menlo,monospace;
+}
+
+/* 品牌位 = 产品字标 + 1px 套色微偏（错版印刷的暗示）。
+   <span class="brand-word" data-word="心之壁">心之壁</span>
+   绿偏 +1px、红偏 -1px，opacity .18、screen 混合：近黑底上不糊字，又能看出"没对准"。
+   悬停/聚焦把偏移拉到 2px（600ms 回位）——整套语言里唯一的"动"。
+   中文字标不加 letter-spacing（§3），由 .brand-word--zh 覆盖。 */
+.brand-word{position:relative;display:inline-block;font-family:var(--font-body);
+  font-weight:700;line-height:1;text-transform:uppercase;letter-spacing:.08em;color:var(--ink)}
+.brand-word::before,.brand-word::after{content:attr(data-word);position:absolute;inset:0;
+  opacity:.18;mix-blend-mode:screen;pointer-events:none;
+  translate:var(--brand-shift,1px) 0;transition:translate var(--dur-settle) var(--ease-settle)}
+.brand-word::before{color:var(--fringe-green)}
+.brand-word::after{color:var(--fringe-red);translate:calc(-1 * var(--brand-shift,1px)) 0}
+.brand-word:hover,.brand-word:focus-visible{--brand-shift:2px}
+
+/* 字标下方的 1px 短线，同样带一处套色偏（可选，用于侧栏） */
+.brand-rule{position:relative;height:1px;background:var(--line)}
+.brand-rule::before{content:"";position:absolute;left:0;top:-1px;width:28px;height:1px;
+  background:var(--wing-blue);box-shadow:1px 0 0 rgba(121,242,0,.55),-1px 0 0 rgba(242,0,0,.55)}
+
+.stat{font-family:var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:var(--r-1);
+  border:1px solid var(--line);color:var(--ink-2);font-size:12px;line-height:18px}
+.chip--ok{color:var(--fringe-green);border-color:rgba(121,242,0,.32)}
+.chip--bad{color:var(--fringe-red);border-color:rgba(242,0,0,.36)}
+.chip--unknown{color:var(--ink-3);border-style:dashed}
+.rule{height:1px;background:var(--line);border:0}
