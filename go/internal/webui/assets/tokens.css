@@ -34,6 +34,17 @@
   translate:calc(-50% - var(--wing-pull-x)) calc(-50% - var(--wing-pull-y))}
 .wing:not([data-pulled])>:nth-child(n+2){transition:translate var(--dur-settle) var(--ease-settle)}
 
+/* 小尺寸标志（96–300px）：单色剪影，**不加套色偏移**。
+   原因：retro 翅膀的网点纹理 + 彩色套色在 <300px 会糊成彩色噪点（2026-12-04 五产品截图实测）。
+   容器必须是正方形，比例由 ::before 决定；不要给容器写死高度，否则翅膀会被裁成一条。
+   <div class="wing wing--mark" style="--wing-mark:132px"></div> */
+.wing--mark{position:relative;isolation:isolate;width:var(--wing-mark,132px);aspect-ratio:1;margin:0}
+.wing--mark>*{display:none}
+.wing--mark::before{content:"";position:absolute;top:50%;left:50%;width:47%;height:94%;
+  background:var(--wing-ink,var(--wing-blue));rotate:45deg;translate:-50% -50%;
+  -webkit-mask:var(--wing-mask) center/contain no-repeat;mask:var(--wing-mask) center/contain no-repeat;
+  -webkit-mask-mode:luminance;mask-mode:luminance}
+
 .wordmark{font-family:var(--font-body);font-weight:700;line-height:.9;
   text-transform:uppercase;letter-spacing:.08em}
 .stat{font-family:var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}

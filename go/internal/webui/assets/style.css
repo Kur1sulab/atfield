@@ -9,13 +9,16 @@
      3. 数字一律等宽 + tabular-nums；刷新不抖宽。
      4. 状态按 §7：蓝点＝已验证，绿＝成功，红＝失败/危险，虚线＝未知，1px 进度线＝进行中。
         警告不用琥珀，用 ink-2 文字 + 1px 虚线边。
-     5. 翅膀每屏一次（侧栏品牌位），≥96px，三层套色 45°。
+     5. 翅膀每屏一次（侧栏品牌位）。小尺寸位（侧栏/登录）走 Mark 档：单色剪影；
+        Full 档（三层套色 45°）只留给 ≥320px 的首屏/空态。
      6. 信息密度是产品特征：字段一个都不删。
    ========================================================================== */
 
 :root {
   /* 产品尺寸（不是颜色；颜色只在 tokens.css） */
-  --sidebar-width: 232px;
+  /* 264px：品牌位要放下 112px 的 Mark 档标志 + 16px 间距 +「心之壁」字标，
+     232px 会把字标挤到标志上（2026-12-04 截图实测）。 */
+  --sidebar-width: 264px;
   --content-max: 1440px;
   --detail-width: 380px;
   --gutter-side: 32px;
@@ -84,13 +87,17 @@ a:hover { color: var(--ink); }
 
 .sidebar {
   position: sticky; top: 0; display: flex; flex-direction: column;
-  min-height: 100vh; padding: 18px 16px 16px;
+  min-height: 100vh; padding: 18px 20px 16px;
   background: var(--surface-1);
   border-right: 1px solid var(--line);
 }
 
-/* 品牌位：翅膀 + 字标。每屏只有这一处彩色焦点。 */
-.brand { display: block; padding: 0 0 20px; border-bottom: 1px solid var(--line); }
+/* 品牌位：Mark 档标志 + 字标。每屏只有这一处彩色焦点。
+   左侧 20px 由 .sidebar 的内边距提供，标志不贴边、不被裁。 */
+.brand {
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 0 20px; border-bottom: 1px solid var(--line);
+}
 .wing {
   position: relative; isolation: isolate; color: var(--wing-blue);
   width: 100%; aspect-ratio: 1008.72 / 433.61; margin: 0;
@@ -120,22 +127,48 @@ a:hover { color: var(--ink); }
 }
 .wing:not([data-pulled]) > :nth-child(n+2) { transition: translate var(--dur-settle) var(--ease-settle); }
 
-/* 侧栏：172px 画布，裁到 96px 高。视觉上翅膀占满整个品牌区，不压到导航。 */
-.wing--brand {
-  width: 200px; height: 80px; margin: 2px 0 10px; overflow: hidden;
+/* ---------------------------------------------------------------- 标志档位
+   Mark（顶栏/侧栏/登录位）：单色剪影，只有 ::before 一层，不加套色、不加 dodge。
+   容器是正方形，比例由 ::before 的 47% × 94%（45°）固定；不写死 height。
+   为什么：retro 翅膀是网点蚀刻，缩到 96–250px 后套色偏移会把形状糊成彩色噪点。
+   Full（.wing 基类，三层 + color-dodge）：只给 ≥320px 的首屏/空态，
+   容器必须 aspect-ratio: 1008.72 / 433.61 撑开，禁止写死 height（会裁成一条）。 */
+.wing.wing--mark {
+  width: var(--wing-mark, 112px); aspect-ratio: 1;
+  margin: 0; flex: 0 0 auto; overflow: visible;
 }
-.wing--brand > * { transform-origin: center; }
-.wing--login { width: 200px; margin: 0 auto 18px; }
+.wing--mark > * { display: none; }
+.wing--mark::before {
+  content: ""; position: absolute; top: 50%; left: 50%;
+  width: 47%; height: 94%;
+  background: var(--wing-ink, var(--wing-blue));
+  rotate: 45deg; translate: -50% -50%;
+  -webkit-mask: var(--wing-mask) center / contain no-repeat;
+  mask: var(--wing-mask) center / contain no-repeat;
+  -webkit-mask-mode: luminance; mask-mode: luminance;
+}
 
-.brand-text { display: grid; gap: 4px; }
+/* 侧栏品牌位 112px：标志与字标间距 16px，与字标基线对齐；
+   父容器 .brand / .sidebar 不设 overflow:hidden，标志四角完整。 */
+.wing--brand { --wing-mark: 112px; }
+/* 登录位 96px：独立卡片顶部，居中（.wing.wing--mark 的 margin:0 特异度更高，
+   所以居中的 auto 边距要挂在同特异度的选择器上）。 */
+.wing--login { --wing-mark: 96px; }
+.wing.wing--login { margin: 0 auto 18px; }
+
+.brand-text { display: grid; gap: 4px; min-width: 0; }
 .brand-text strong {
   font-family: var(--font-body); font-weight: 700; font-size: 17px;
-  line-height: 1; color: var(--ink);
+  line-height: 1; color: var(--ink); white-space: nowrap;
 }
 .brand-text small {
   font-family: var(--font-mono); font-size: 10px; line-height: 1.2;
   letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3);
+  /* 两行各自成行：95px 的列宽塞不下「AT FIELD / 事件态势」，让它按空格折行
+     会在「事/件」之间断开（截图实测），所以拆成两个 span 分两行。 */
+  display: grid; gap: 2px;
 }
+.brand-text small > span { white-space: nowrap; }
 
 .nav { display: grid; gap: 1px; margin-top: 16px; }
 .nav-link {
@@ -591,7 +624,8 @@ input::placeholder { color: var(--ink-3); }
 }
 
 @media (max-width: 1180px) {
-  :root { --sidebar-width: 208px; --gutter-side: 20px; }
+  :root { --sidebar-width: 236px; --gutter-side: 20px; }
+  .wing--brand { --wing-mark: 96px; }
   .provenance-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wall-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .evidence-line { grid-template-columns: 1fr; }
