@@ -23,6 +23,7 @@ const S = {
   items: [],
   visibleItems: [],
   filter: '',
+  evidenceFocus: '',
   selectedId: null,
   selectedTrigger: null,
   sources: { overview: 'unknown', views: 'unknown', barrier: 'unknown' },
@@ -312,7 +313,7 @@ function evidenceLine(item, extraClass = '') {
   const rowState = item.state === 'unknown' ? 'insufficient' : stateClass(item.state);
   return `<article class="evidence-line ${extraClass}" data-state="${rowState}" data-item-id="${esc(item.id)}" tabindex="0">
     <div class="evidence-main"><div class="evidence-label">${esc(cleanLabel(item.label))}</div><div class="evidence-summary">${esc(cleanLabel(item.summary))}</div></div>
-    <div class="evidence-meta"><span>${renderStateBadge(item.state)}</span><span>${esc(item.source)}</span><span>${esc(fmtTime(item.observedAt))}</span>${raw}</div>
+    <div class="evidence-meta"><span>${renderStateBadge(item.state)}</span><span class="evidence-source" title="证据来源：${esc(item.source)}"><span class="source-label">来源</span>${esc(item.source)}</span><span>${esc(fmtTime(item.observedAt))}</span>${raw}</div>
   </article>`;
 }
 function sectionHeading(kicker, title, copy = '') {
@@ -346,6 +347,33 @@ function sourceStatusLabel(state) {
 function renderSourceState(name, state) {
   return `<span class="source-state source-${esc(state)}">${esc(name)}：${esc(sourceStatusLabel(state))}</span>`;
 }
+function sourceMetrics(items) {
+  const rows = safeArray(items).filter(item => item.category !== 'blindspot');
+  const sourceNames = Array.from(new Set(rows.map(item => text(item.source).trim()).filter(source => source && source !== '来源未提供')));
+  const traceable = rows.filter(item => Boolean(item.rawRef)).length;
+  const unreviewed = rows.filter(item => !item.rawRef || item.state === 'unknown').length;
+  const blindspots = Array.from(new Set(safeArray(S.barrier?.blindspots).map(item => `${item.wall || ''}|${item.type || ''}|${item.reason || ''}`))).filter(Boolean).length;
+  return { sourceNames, traceable, unreviewed, blindspots };
+}
+function renderProvenanceStrip(items) {
+  const metrics = sourceMetrics(items);
+  const sources = metrics.sourceNames.length ? metrics.sourceNames.slice(0, 3).map(source => `<span class="provenance-source">${esc(source)}</span>`).join('') : '<span class="provenance-source">来源未返回</span>';
+  const extraSources = metrics.sourceNames.length > 3 ? ` 等 ${formatCount(metrics.sourceNames.length)} 路` : '';
+  return `<section class="provenance-strip" aria-label="证据来源分离">
+    <button class="provenance-tile" type="button" data-provenance-view="evidence" title="打开证据链">
+      <span class="provenance-label">证据来源</span><strong class="provenance-value">${metrics.sourceNames.length ? `${formatCount(metrics.sourceNames.length)} 路` : '未知'}</strong><span class="provenance-sources">${sources}${esc(extraSources)}</span>
+    </button>
+    <button class="provenance-tile" type="button" data-provenance-view="evidence" data-provenance-focus="traceable" title="打开可回溯证据">
+      <span class="provenance-label">可回溯对象</span><strong class="provenance-value">${formatCount(metrics.traceable)}</strong><span class="provenance-sources">有原始引用，可继续核对</span>
+    </button>
+    <button class="provenance-tile" type="button" data-provenance-view="evidence" data-provenance-focus="unreviewed" title="打开未复核对象">
+      <span class="provenance-label">未复核对象</span><strong class="provenance-value">${formatCount(metrics.unreviewed)}</strong><span class="provenance-sources">没有把缺引用读成安全</span>
+    </button>
+    <button class="provenance-tile" type="button" data-provenance-view="blindspots" title="打开盲区清单">
+      <span class="provenance-label">登记盲区</span><strong class="provenance-value">${formatCount(metrics.blindspots)}</strong><span class="provenance-sources">查看缺口与补证路径</span>
+    </button>
+  </section>`;
+}
 
 /* 答复卡：Web 是入口（2026-12-03 哥哥定），所以第一屏就是这张可带走的卡。
    数据只来自 /api/answer —— 与 CLI `atfieldd --answer` 同一个构建器，
@@ -372,6 +400,7 @@ function renderCardView(card) {
   const blind = safeArray(card.blindspots);
   return `${sectionHeading('01 / 答复卡', '本机入侵自检', '五类攻击面各扫一遍：谁在跑、文件动没动、有没有外连、凭据有没有被动、信号是否异常。下面是结论、证据，以及还不知道的部分。')}
     <div class="answer-card"><div><p class="eyebrow">结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span>问诊号：${esc(unknown(card.inquiry_id))}</span><span>主机：${esc(unknown(card.host))}</span><span>平台：${esc(unknown(card.platform))}</span><span>生成：${esc(fmtTime(card.generated_at))}</span></div></div>
+    ${renderProvenanceStrip(S.items)}
     <div class="wall-strip">${walls.length ? walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.kind)}"><span class="wall-index">${esc(wallLabel(w.kind).slice(0, 1))}</span><span>${esc(wallLabel(w.kind))}</span>${renderWallState(w.state)}</button>`).join('') : emptyState('五堵墙还没有返回', '没有墙状态就是没有证据，不是安全。')}</div>
     <div class="card-actions"><a class="button primary" href="/api/report.md">导出这张卡（Markdown）</a><button class="button quiet" type="button" data-action="selftest">跑一次通道自检</button></div>
     ${renderSelfTestPanel()}
@@ -388,6 +417,7 @@ function renderInquiryFallback() {
   const steps = safeArray(b.next_steps);
   return `${sectionHeading('01 / 答复卡', '本机入侵自检', '答复卡端点不可读，当前展示的是 /api/barrier 的历史口径；不要把它当成完整答复。')}
     ${panel('答复卡来源不可读', 'GET /api/answer 没有返回。下面这张卡由 /api/barrier 派生，缺少问诊号与证据总账。', 'degraded-note')}
+    ${renderProvenanceStrip(S.items)}
     <div class="answer-card"><div><p class="eyebrow">当前窗口结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span>主机：${esc(unknown(b.host || o.host, '未知'))}</span><span>平台：${esc(unknown(b.platform || o.platform, '未知'))}</span><span>生成：${esc(fmtTime(b.generated_at || o.now))}</span></div></div>
     <div class="wall-strip">${walls.length ? walls.map(w => `<button type="button" class="wall-chip" data-wall-goto="${esc(w.key || w.kind)}"><span class="wall-index">${esc((w.cn || wallLabel(w.key || w.kind)).slice(0, 1))}</span><span>${esc(w.cn || wallLabel(w.key || w.kind))}</span>${renderWallState(w.state)}</button>`).join('') : emptyState('五堵墙还没有返回', '没有静态成功数据可代替真实接口。')}</div>
     ${panel('下一步', `<ol class="next-steps">${steps.length ? steps.map(step => `<li>${esc(step)}</li>`).join('') : '<li>服务端答题卡没有返回下一步。</li>'}</ol>`, 'next-panel')}
@@ -407,11 +437,21 @@ function renderBarrier() {
     ${panel('墙面判读', reading, 'wall-reading')}
     ${panel('盲区行', renderBlindspotList(blind), 'blindspot-preview')}`;
 }
+function evidenceFocusLabel(focus) {
+  return ({ traceable: '仅看可回溯对象（有原始引用）', unreviewed: '仅看未复核对象（缺原始引用或状态未知）' })[focus] || '';
+}
+function focusedEvidenceItems(items) {
+  const focus = S.evidenceFocus;
+  if (!focus) return items;
+  return items.filter(item => focus === 'traceable' ? Boolean(item.rawRef) : (!item.rawRef || item.state === 'unknown'));
+}
 function renderEvidence() {
-  const visible = S.visibleItems;
+  const visible = focusedEvidenceItems(S.visibleItems);
+  const focus = evidenceFocusLabel(S.evidenceFocus);
+  const focusNote = focus ? `<span class="focus-note">${esc(focus)}<button class="button small" type="button" data-action="clear-focus">显示全部</button></span>` : '';
   return `${sectionHeading('03 / 证据', '证据链', '每条都能点到一行原始记录：状态、摘要、来源、时间、原始入口分开写；缺原始入口就是未复核。')}
-    <div class="filter-bar"><label for="evidence-search">筛选当前证据</label><input id="evidence-search" type="search" placeholder="搜索摘要、来源或引用" value="${esc(S.filter)}"><span class="result-count">${visible.length} 条可读对象</span><button class="button small" type="button" data-action="clear-filter">清空</button></div>
-    ${visible.length ? panel('证据行', renderEvidenceList(visible), 'evidence-panel') : emptyState(S.filter ? '没有匹配记录' : '没有记录/没有材料', S.filter ? '换一个筛选词；没有把空列表解释为安全。' : '当前来源没有可展示的证据条目。')}`;
+    <div class="filter-bar"><label for="evidence-search">筛选当前证据</label><input id="evidence-search" type="search" placeholder="搜索摘要、来源或引用" value="${esc(S.filter)}"><span class="result-count">${visible.length} 条可读对象</span>${focusNote}<button class="button small" type="button" data-action="clear-filter">清空</button></div>
+    ${visible.length ? panel('证据行', renderEvidenceList(visible), 'evidence-panel') : emptyState(focus ? '当前焦点没有对象' : (S.filter ? '没有匹配记录' : '没有记录/没有材料'), focus ? '切回全部证据，或清空筛选；空列表不代表安全。' : (S.filter ? '换一个筛选词；没有把空列表解释为安全。' : '当前来源没有可展示的证据条目。'))}`;
 }
 function renderBlindspots() {
   const blind = safeArray(S.barrier?.blindspots);
@@ -535,10 +575,13 @@ function bindEvents() {
     if (line && !event.target.closest('button')) { openDetail(line.dataset.itemId, line); return; }
     const wall = event.target.closest('[data-wall-goto]');
     if (wall) { scrollToWall(wall.dataset.wallGoto); return; }
+    const provenance = event.target.closest('[data-provenance-view]');
+    if (provenance) { S.evidenceFocus = provenance.dataset.provenanceFocus || ''; location.hash = provenance.dataset.provenanceView; renderView(provenance.dataset.provenanceView); return; }
     const action = event.target.closest('[data-action]');
     if (action) {
       if (action.dataset.action === 'refresh') loadData(true);
-      else if (action.dataset.action === 'clear-filter') { S.filter = ''; Adapter.filter(''); renderView('evidence'); }
+      else if (action.dataset.action === 'clear-filter') { S.filter = ''; S.evidenceFocus = ''; Adapter.filter(''); renderView('evidence'); }
+      else if (action.dataset.action === 'clear-focus') { S.evidenceFocus = ''; renderView('evidence'); }
       else perform(action.dataset.action);
     }
     const itemAction = event.target.closest('[data-item-action]');

@@ -61,6 +61,10 @@ type options struct {
 	keep      bool
 	quiet     bool
 	timeout   time.Duration
+
+	// HTTP 契约对拍（`-contract`）
+	contractMode bool
+	contractOut  string
 }
 
 func run() int {
@@ -81,8 +85,16 @@ func run() int {
 	flag.BoolVar(&o.keep, "keep", true, "保留中间产物（go/py 告警 JSONL）")
 	flag.BoolVar(&o.quiet, "quiet", false, "只打印对齐率")
 	flag.DurationVar(&o.timeout, "timeout", 10*time.Minute, "Python 侧超时")
+	flag.BoolVar(&o.contractMode, "contract", false,
+		"HTTP 契约对拍：路由/方法/状态码/顶层字段（Python 侧起夹具，不碰主机采集）")
+	flag.StringVar(&o.contractOut, "contract-out", filepath.Join("out", "contract"),
+		"契约对拍产物目录")
 	flag.Parse()
 
+	// 契约模式与告警对拍互斥：后者需要事件流，前者不需要。
+	if o.contractMode {
+		return runContract(o)
+	}
 	if o.adapter == "" {
 		o.adapter = filepath.Join(o.pyDir, "parity_cli.py")
 	}

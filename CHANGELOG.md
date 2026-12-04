@@ -5,13 +5,32 @@
 | 实现 | 当前位置 | 版本 |
 |---|---|---|
 | Python | 仓库根（`atfield/`） | `v1.1.x` |
-| Go | `go/`（跨平台单二进制） | `0.2.0-go` |
+| Go | `go/`（跨平台单二进制） | `0.2.2-go` |
 
 切换的唯一验收标准写在 [`go/MIGRATION.md`](go/MIGRATION.md)：**同一份事件流喂进去，
 两版告警集合逐条一致**（字段名、判定顺序、reasons 数组顺序全部一致）。
 
 ---
 
+## Go `0.2.2-go` — 2026-12-04
+
+### 新增 · HTTP 契约对拍（路由 / 方法 / 状态码 / 顶层字段）
+
+此前 `parity` 只比规则层 Finding（100% 对齐），HTTP 契约层是空的：Python 77 条路由对
+Go 22 条，谁跟谁不同没人知道。这轮把契约层做成能跑、能给数字、能报红的东西。
+
+- 新增 `go/internal/apicontract`（观测 / 比对 / 汇总判据）与 `go/cmd/parity` 的契约模式
+  （`-contract-mode`）。Python 侧起临时 data_dir 的夹具进程，Go 侧 httptest，
+  不碰主机采集、不需要 root。
+- 比对五件事：路由存在性、HTTP 方法、状态码、JSON 顶层键集合、`report.md` 的段落标题。
+  写操作端点（respond / firewall / decoy / updates / users 等）显式不纳入，跑一次会真改主机状态；
+  `answer`（Python 无此端点）与 `stream`（SSE 长连接）登记为不可对拍，原因随输出打印。
+- **真实数字**：Python 82 条 / Go 28 条（`/api/firewall/` 前缀分发展开为 5 个动作）；
+  交集 24，仅 Python 58，仅 Go 4。端点级 `aligned 11 / 19`，检查项 `86 / 95`，
+  字段 `62 / 137`。差 8 处：`audit/verify`（GET+POST）、`auth/me`、`barrier`、
+  `governance`、`report.md` 段落、`selftest` 方法面、`version`。
+- 差异清单写进 `go/MIGRATION.md` 6.1 节，含每处的具体缺键。有差异时退出码 2，不静默当通过。
+- 测试带反向用例：故意给 Go 加一个键必须报红并点名该键；不可对拍项必须登记而不是丢弃。
 ## Go `0.2.1-go` — 2026-12-03（Web 为入口）
 
 哥哥拍板：**心之壁以 Web 为入口**（设计稿原写「不以 Web 控制台为入口」作废）。

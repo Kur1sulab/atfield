@@ -82,8 +82,70 @@ internal/collector/     Collector 接口 + Base + RunOnce
 | privileged | ⬜ eslogger | ⬜ ETW（能力有限） | ⬜ auditd |
 | session/logstream/integrity/baseline/fileless | ⬜ | — | — |
 | detector（规则引擎） | ✅ `internal/detect`，32/32 条规则 + Python 对拍（见 MIGRATION-RULES.md） | | |
-| store / api / web（embed 复用现有 app.js） | ⬜ | | |
+| store / api / web（embed 复用现有 app.js） | ✅ store / api / webui 已接；HTTP 契约 11/19 端点对齐，见 6.1 | | |
 | enforcer | ⬜ pf | ⬜ WFP | ⬜ nft |
+
+### 6.1 HTTP 契约对拍（`parity -contract`）
+
+测量不靠手数：`atfieldd.py` 只是启动入口，路由表在它 import 的
+`atfield/server.py`；Python 侧用 AST 从该文件抽路由声明
+（`cmd/parity/testdata/pyfix/py_routes.py`），Go 侧用 `api.Server.Routes()`
+（与 `routes()` 同一张注册表，清单不可能漂移）。字段级对拍照真请求：
+Python 起子进程（真实 `Core` + 真实路由，`data_dir` 指临时目录、关闭鉴权、
+不启动采集器，只塞 2 条写死事件），Go 用 httptest + 内存 store + 注入的
+`SelfTest`，不读本机进程表、不需要 root。
+
+| 指标 | 实测（2026-12-04，design-v2） |
+|---|---|
+| Python 路由 | **82**（GET 38 / POST 44；`/api/firewall/` 前缀分发展开为 5 个动作） |
+| 设计评审判定口径（前缀不展开） | Python 77（评审时 Go 22；本轮 Go 28：新增 `answer`/`event`/`views` + `GET selftest`） |
+| Go 路由 | **28**（GET 23 / POST 5） |
+| 路由交集 | 24；仅 Python 58；仅 Go 4（`answer` / `event` / `views` / `GET selftest`） |
+| 端点级对齐 | **11 / 19** |
+| 字段级检查项 | **86 / 95**（route / method / status / Content-Type / keys 或段落） |
+| 顶层字段对齐 | **62 / 137**（JSON 顶层键按端点取并集；report.md 按段落标题计） |
+| 不可对拍（已登记，不进分母） | 2：`/api/answer`（Python 无此端点，答题卡 Web 入口是 Go 新增）、`/api/stream`（SSE 长连接） |
+| 显式不纳入 | 写操作端点（respond / firewall / decoy / updates / users / intel / suppress / ticket / playbook / canary / ai / monthly / inventory / compliance / export）：对拍会真实改变主机状态 |
+
+已对齐的 11 个端点：`ping` `overview` `rules` `events` `findings` `incidents`
+`tickets` `timeline` `actions` `assets` `audit`。
+
+**余下差距清单**（按影响排序，全部为实测差异，没有静默跳过）：
+
+1. **`/api/barrier` 两套模型**：Python 返回 `strength/grade/grade_cn/weakest/
+   weakest_cn/barriers/observed/breached/unknown_kind`（只有 `ok`、`barriers`
+   重合）；Go 返回答复卡的
+   `inquiry_id/host/platform/generated_at/conclusion/sentence/walls/evidence/
+   evidence_summary/next_steps/blindspots`。前端若按 Python 字段读，
+   `strength`/`grade` 全是 undefined。要么 Go 补齐旧字段，要么前端分叉——
+   这是设计决策，不是笔误。
+2. **`/api/selftest` 语义不同**：Python 是「合成事件跑检测链路」
+   （`injected_events/findings/incidents/engines/note`，只认 POST）；Go 是
+   「采集通道可用性探测」（`ok/platform/checked_at/total/available/collectors`，
+   还额外接受 GET）。路径相同、含义不同，字段零交集。
+3. **`/api/report.md` 段落结构**：Content-Type 与 attachment 文件名一致，
+   但 Python 是 15 个 H2（态势结论/健康度/攻击链/…/合规矩阵），Go 是
+   答复卡 Markdown 的 4 个 H2（结论/证据/未知/下一步）。缺 15 个、多 4 个。
+4. **`/api/audit/verify`（GET 与 POST）结果结构**：Python 有
+   `anchor/anchor_state/checked/genesis_hash/issue_count/issues/segments/
+   verified_at`；Go 有 `records/last_seq/anchor_ok/problems/anchor_detail`。
+5. **`/api/governance` 少两块**：Go 缺 `auth`、`updates`（未迁移的子模块），
+   只有 `audit`/`rules`/`version`。
+6. **`/api/version`**：Python 的 `python` 键在 Go 侧换成 `go`（已在 api 包
+   注释里声明，属于显式差异，不是漏字段）。
+7. **`/api/auth/me`**：Go 多 `auth_enabled`、`hint` 两个开放模式说明字段。
+
+复现：
+
+```bash
+cd ~/aegis/go
+go run ./cmd/parity -contract          # 终端汇总 + out/contract/report.{json,md}
+go test ./internal/apicontract ./cmd/parity
+```
+
+反向用例在 `internal/apicontract/contract_test.go`：给 Go 侧故意加一个
+顶层键，必须报红并点名该键；状态码/方法面/段落缺失各有一条。防的是
+「比对逻辑把差异吞掉」的假绿。
 
 ## 七、实测发现（迁移期的高价值教训）
 
