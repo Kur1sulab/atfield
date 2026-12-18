@@ -62,7 +62,11 @@ const (
 	FileIncidents = "incidents.jsonl"
 	FileActions   = "actions.jsonl"
 	FileTickets   = "tickets.json"
-	dirAudit      = "audit"
+	// FileCollectors 采集器健康状态快照（SaveCollectorStatus 持久化）。
+	// 只读回放（CLI --answer / 只读 store）需要在没有运行中服务的进程里
+	// 读到最近一次权限/超时等失败原因，而不是把全部通道当成未登记。
+	FileCollectors = "collectors.json"
+	dirAudit       = "audit"
 )
 
 // Config 存储层配置。
@@ -167,11 +171,17 @@ type Store struct {
 
 	ticketSeq int
 
-	fEvents    *jsonlFile
-	fFindings  *jsonlFile
-	fIncidents *jsonlFile
-	fActions   *jsonlFile
-	ticketsPt  string
+	fEvents      *jsonlFile
+	fFindings    *jsonlFile
+	fIncidents   *jsonlFile
+	fActions     *jsonlFile
+	ticketsPt    string
+	collectorsPt string
+	// collectorsMu 串行化 collectors.json 的「取快照 + 原子写」。
+	// 多个采集器 goroutine 会并发 flush 健康状态：不串行时，先取快照的
+	// 写者可能后完成 rename，用旧快照把刚写进去的 probe 失败原因盖回空值。
+	// 锁序固定 collectorsMu → mu（本字段只在 SaveCollectorStatus 里取）。
+	collectorsMu sync.Mutex
 
 	audit *AuditLog
 
@@ -249,6 +259,7 @@ func New(cfg Config) (*Store, error) {
 			return nil, err
 		}
 		s.ticketsPt = filepath.Join(cfg.DataDir, FileTickets)
+		s.collectorsPt = filepath.Join(cfg.DataDir, FileCollectors)
 		s.loadHistory()
 		return s, nil
 	}
@@ -272,6 +283,7 @@ func New(cfg Config) (*Store, error) {
 		return nil, err
 	}
 	s.ticketsPt = filepath.Join(cfg.DataDir, FileTickets)
+	s.collectorsPt = filepath.Join(cfg.DataDir, FileCollectors)
 	s.loadHistory()
 	return s, nil
 }

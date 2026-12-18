@@ -81,6 +81,10 @@ func (s *Service) loop(ctx context.Context, c collector.Collector, delay time.Du
 // Collect 的 error 不外抛：一个采集器炸掉不该拖垮整台服务（Python 同口径）。
 func (s *Service) cycle(ctx context.Context, c collector.Collector) {
 	if !s.available(c) {
+		// Probe 失败的通道永远进不了 Collect；这里仍要 flush，否则真实
+		// probe 失败原因永远落不到 collectors.json（只有可用通道才 flush
+		// 时，全不可用或首轮场景会留下空 last_error）。
+		s.flushStatus()
 		return
 	}
 	t0 := time.Now()
@@ -212,12 +216,39 @@ func (s *Service) note(name string, d time.Duration, err error) {
 
 // flushStatus 把累计统计写进 store meta（面板/月报读它）。
 func (s *Service) flushStatus() {
+	// Probe 失败原因单独取一份（availMu），不要与 stMu 嵌套。
+	s.availMu.Lock()
+	probeFailures := make(map[string]string, len(s.reason))
+	for name, ok := range s.avail {
+		if !ok && s.probed[name] && s.reason[name] != "" {
+			probeFailures[name] = s.reason[name]
+		}
+	}
+	s.availMu.Unlock()
+
+	// 串行化「取快照 → 落盘」：多个采集器 goroutine 并发 flush 时，
+	// 先取的行快照可能比后取的旧；不串行的话旧快照后落盘会把新的
+	// probe 失败原因盖回空值（overlay 里 authlog 就是这样丢掉原因的）。
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+
 	s.stMu.Lock()
 	rows := make([]store.CollectorStatus, 0, len(s.stats))
 	for _, c := range s.cols {
 		cs := s.stats[c.Name()]
 		if cs == nil {
 			continue
+		}
+		// Probe 失败的真实原因写进累计统计本身（而不只是这一次的 row）：
+		// 之后任何一次 flush（别的采集器成功、或下一轮 cycle）都会带上它，
+		// 不会因为「这次 flush 不是它触发的」而丢。
+		if cs.lastErr == "" {
+			if reason, ok := probeFailures[c.Name()]; ok {
+				cs.lastErr = reason
+				if cs.errors < 1 {
+					cs.errors = 1
+				}
+			}
 		}
 		rows = append(rows, store.CollectorStatus{
 			Name: c.Name(), Runs: cs.runs, Errors: cs.errors,

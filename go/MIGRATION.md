@@ -147,6 +147,39 @@ go test ./internal/apicontract ./cmd/parity
 顶层键，必须报红并点名该键；状态码/方法面/段落缺失各有一条。防的是
 「比对逻辑把差异吞掉」的假绿。
 
+### 6.2 Go-only 盲区问询契约（`BlindspotInquiry`）
+
+`go/internal/blindspot` 把「为什么这段没有证据」规范化为 `BlindspotInquiry`：
+`reason`、`impact`、`next_probe`、`evidence_state`。`reason` 固定四类：
+`permission_denied`、`collection_missing`、`timeout`、`unchanged`；
+`evidence_state` 对应 `blocked`、`missing`、`timed_out`、`zero_signal`。
+零信号只记为 `unchanged` / `zero_signal`，不升级为 `guarded`，结论也不写「能说守住」。
+
+同一构建器（`answercard.Build` / `answercard.FromStore`）把该字段送入 R7 的
+三条 store-backed 表面：
+
+- `GET /api/answer`（JSON `card.blindspot_inquiries`）
+- `GET /api/report.md`（Markdown 未知 section 内的「盲区问询」）
+- CLI `--answer`（同一 `answercard.FromStore` 生成的 Markdown，只读回放）
+
+`FromStore` 读取 `store.Meta().Collectors` 的真实 collector health/meta
+（最近失败的 `LastError` 区分权限不足/超时，健康的零事件通道落到
+`unchanged` / `zero_signal`）；`SaveCollectorStatus` 会把健康快照写入
+`collectors.json`，只读打开的 `--answer` 也能读回，不再把全部通道固定成
+`Probed=true` / `Available=true`。legacy `Blindspot.Type` 与
+`BlindspotInquiry.reason` 由同一规范化 reason 派生。
+
+CLI `--now`（现场采集，不走 store）不是第四条契约：它只是同一
+`answercard.Build` + `Card.Markdown` 的现场输入变体，输出相同的
+`BlindspotInquiry` 字段与「盲区问询」段；测试覆盖 `--now` 的
+unchanged/zero_signal 与 permission/timeout 输出。
+
+**该契约只属于 Go 侧，Python answer-card 不纳入对拍范围。** Python 旧壳
+（`atfield/`、`atfieldd.py`）没有 `/api/answer`，也没有 `--answer` CLI；
+不新增对应的 Python answer-card 字段；`cmd/parity -contract` 继续把
+`/api/answer` 登记为不可对拍。本次改动不修改 Python 兼容壳，也不要求
+Python 侧补齐该字段。
+
 ## 七、实测发现（迁移期的高价值教训）
 
 1. **`ps comm=` 会截断路径**：第一版用 `comm=`，把

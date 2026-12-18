@@ -31,6 +31,32 @@ func (s *Store) loadHistory() {
 	s.loadIncidents()
 	s.loadActions()
 	s.loadTickets()
+	s.loadCollectors()
+}
+
+// loadCollectors 回填采集器健康状态。文件缺失或损坏都按无记录处理，
+// 不能挡住只读打开；缺失时答复卡会诚实给出 collection_missing 盲区。
+func (s *Store) loadCollectors() {
+	if s.collectorsPt == "" {
+		return
+	}
+	raw, err := os.ReadFile(s.collectorsPt)
+	if err != nil {
+		return
+	}
+	var rows map[string]CollectorStat
+	if json.Unmarshal(raw, &rows) != nil {
+		return
+	}
+	for name, stat := range rows {
+		if name == "" {
+			continue
+		}
+		if s.meta.Collectors == nil {
+			s.meta.Collectors = map[string]CollectorStat{}
+		}
+		s.meta.Collectors[name] = stat
+	}
 }
 
 // loadEvents 回填事件环形缓冲。
