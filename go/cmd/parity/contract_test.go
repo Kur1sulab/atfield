@@ -40,6 +40,32 @@ func TestContractEndpointsExistInGoRoutes(t *testing.T) {
 	}
 }
 
+// /api/answer 的不可对拍理由必须说实话：Python 旧壳既没有 /api/answer，
+// 也没有 --answer CLI；不能说「Python 的 --answer 只在 CLI」。
+func TestAnswerNotComparableReasonMatchesPythonSurface(t *testing.T) {
+	found := false
+	for _, ep := range contractEndpoints() {
+		if ep.ID != "answer" {
+			continue
+		}
+		found = true
+		if ep.NotComparable == "" {
+			t.Fatal("/api/answer 必须登记为不可对拍")
+		}
+		for _, falseClaim := range []string{"Python 的 --answer", "Python 侧 --answer", "Python --answer"} {
+			if strings.Contains(ep.NotComparable, falseClaim) {
+				t.Fatalf("/api/answer 不可对拍理由含失实表述 %q: %s", falseClaim, ep.NotComparable)
+			}
+		}
+		if !strings.Contains(ep.NotComparable, "/api/answer") || !strings.Contains(ep.NotComparable, "Go") {
+			t.Fatalf("/api/answer 不可对拍理由需说明 Python 无此端点、Go 新增: %s", ep.NotComparable)
+		}
+	}
+	if !found {
+		t.Fatal("契约清单缺少 answer 端点")
+	}
+}
+
 // 报告段落的抽取口径：只认 "## " 二级标题，正文/代码块里的 # 不算。
 func TestMarkdownHeadings(t *testing.T) {
 	body := "# 标题\n\n## 一、态势结论\n正文 # 不是标题\n### 子标题\n## 二、健康度\n"

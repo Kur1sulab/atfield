@@ -94,6 +94,11 @@ type Service struct {
 	cols  []collector.Collector
 	stats map[string]*colStat
 	stMu  sync.Mutex
+	// statusMu 串行化「取累计统计快照 → 写 collectors.json」。
+	// 多个采集器 goroutine 每轮都会 flushStatus；不串行时，先取的行快照
+	// 可能后落盘，把刚写进去的 probe 失败原因覆盖回空值。
+	// 锁序：statusMu → availMu / stMu（后两者互不嵌套，且都在 store 锁之前释放）。
+	statusMu sync.Mutex
 
 	// 采集器可用性只在**第一次**用到时 Probe 一次。
 	// 为什么必须缓存：privileged.Probe 会真的起一个 eslogger 试跑（最长 6 秒），

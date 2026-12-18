@@ -12,6 +12,13 @@ const CN = {
   collector: { process: '进程', network: '网络', session: '会话', persistence: '持久化', integrity: '完整性', baseline: '基线', logstream: '日志流', privileged: '特权事件', authlog: '认证日志', fileless: '无文件' },
   collectorMode: { poll: '轮询', stream: '流式' }
 };
+/* BlindspotInquiry 的四种原因与证据状态：只做展示标签，值本身来自 /api/answer。 */
+const CardUI = {
+  inquiryLabel: { permission_denied: '权限不足', collection_missing: '采集缺失', timeout: '采集超时', unchanged: '窗口无变化' },
+  inquirySymbol: { permission_denied: '⊘', collection_missing: '∅', timeout: '◷', unchanged: '◌' },
+  evidenceStateLabel: { blocked: '被权限阻断', missing: '没有采集覆盖', timed_out: '采集超时', zero_signal: '零信号（不是守住）' },
+  evidenceStateSymbol: { blocked: '⊘', missing: '∅', timed_out: '◷', zero_signal: '○' }
+};
 const S = {
   view: 'inquiry',
   state: 'booting',
@@ -428,6 +435,7 @@ function renderCardView(card) {
   const undisplayed = Number(summary.undisplayed || 0);
   const steps = safeArray(card.next_steps);
   const blind = safeArray(card.blindspots);
+  const inquiries = safeArray(card.blindspot_inquiries);
   return `${sectionHeading('01 / 答复卡', '本机入侵自检', '五类攻击面各扫一遍：谁在跑、文件动没动、有没有外连、凭据有没有被动、信号是否异常。下面是结论、证据，以及还不知道的部分。')}
     <div class="answer-card"><div><p class="eyebrow">结论</p><h2>${esc(conclusion)}</h2><p>${esc(sentence)}</p></div><div class="answer-meta"><span><em>问诊号</em><code>${esc(unknown(card.inquiry_id))}</code></span><span><em>主机</em><code>${esc(unknown(card.host))}</code></span><span><em>平台</em><code>${esc(platformLabel(card.platform))}</code></span><span><em>生成</em><code>${esc(fmtTime(card.generated_at))}</code></span></div></div>
     ${renderProvenanceStrip(S.items)}
@@ -436,6 +444,7 @@ function renderCardView(card) {
     <div class="card-actions"><a class="button primary" href="/api/report.md">导出这张卡（Markdown）</a><button class="button quiet" type="button" data-action="selftest">跑一次通道自检</button></div>
     ${renderSelfTestPanel()}
     ${panel(`证据（${total} 条${undisplayed > 0 ? `，界面展示 ${total - undisplayed} 条` : ''}）`, cardEvidenceItems(card).length ? renderEvidenceList(cardEvidenceItems(card)) : emptyState('没有可引用证据', '服务端答复卡没有返回可回溯证据；空证据不等于没有问题。'), 'evidence-preview')}
+    ${panel(`盲区问询（${inquiries.length} 条）`, renderInquiryList(inquiries), 'blindspot-inquiry-preview')}
     ${panel('盲区', renderBlindspotList(blind), 'blindspot-preview')}
     ${panel('下一步', `<ol class="next-steps">${steps.length ? steps.map(step => `<li>${esc(step)}</li>`).join('') : '<li>服务端答复卡没有返回下一步。</li>'}</ol>`, 'next-panel')}`;
 }
@@ -464,7 +473,7 @@ function renderBarrier() {
   const nodes = walls.length ? walls.map((wall, index) => `<button class="wall-node wall-state-${esc(['guarded', 'volatile', 'breached', 'silent'].includes(wall.state) ? wall.state : 'silent')}" type="button" data-wall-goto="${esc(wall.key || wall.kind)}"><span class="wall-node-index">0${index + 1}</span><strong>${esc(wall.cn || wallLabel(wall.key || wall.kind))}</strong>${renderWallState(wall.state)}<small>${esc(wall.desc || '没有可读解释')}</small></button>`).join('') : emptyState('没有墙状态', '接口没有返回 barriers，状态保留为未知。');
   const reading = walls.length ? `<div class="wall-table">${walls.map(w => `<div class="wall-row" id="wall-${esc(w.key || w.kind)}"><div><strong>${esc(w.cn || wallLabel(w.key || w.kind))}</strong><p>${esc(w.desc || '没有可读解释')}</p>${wallRecords(w)}</div>${renderWallState(w.state)}</div>`).join('')}</div>` : emptyState('没有墙面记录', '不可把空列表解释为没有问题。');
   return `${sectionHeading('02 / 心之壁', '五堵墙', '进程、文件、网络、凭据、信号五条边界，每条只说自己看到的那部分；断边与缺口用文字写明，不用整块底色伪装。')}
-    <div class="barrier-map" aria-label="五堵墙状态图"><div class="octagon" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="wall-nodes">${nodes}</div></div>
+    <div class="barrier-map" aria-label="五堵墙状态图"><div class="wall-nodes">${nodes}</div></div>
     ${panel('墙面判读', reading, 'wall-reading')}
     ${panel('盲区行', renderBlindspotList(blind), 'blindspot-preview')}`;
 }
@@ -486,12 +495,14 @@ function renderEvidence() {
 }
 function renderBlindspots() {
   const blind = safeArray(S.barrier?.blindspots);
+  const inquiries = safeArray(S.card?.blindspot_inquiries);
   // 盲区类条目在上面的面板已列过；原因文字与上面完全相同的也不重复列（同一段报错不写两遍）。
   const blindReasons = new Set(blind.map(b => readableName(b.reason || '')));
   const unknownItems = S.items.filter(item => item.state === 'unknown'
     && item.category !== 'blindspot'
     && !blindReasons.has(readableName(item.summary || '')));
-  return `${sectionHeading('04 / 盲区', '盲区', '权限不足、采集没覆盖、判定不了的部分都列在这里，不折算成 0，也不折算成守住。')}
+  return `${sectionHeading('04 / 盲区', '盲区', '权限不足、采集没覆盖、采集超时、窗口无变化都列在这里，不折算成 0，也不折算成守住。')}
+    ${panel(`盲区问询（${inquiries.length} 条）`, renderInquiryList(inquiries), 'blindspot-inquiry-panel')}
     ${panel(`采集与判定缺口（${blind.length} 条）`, blind.length ? renderBlindspotList(blind) : emptyState('没有登记缺口', '没有登记不等于覆盖完整；请对照通道自检结果。'), 'blindspot-panel')}
     ${panel('缺原始引用的条目', unknownItems.length ? renderEvidenceList(unknownItems) : emptyState('没有新增缺引用的条目', '上面列的缺口不重复计；这不是安全结论，请以当前回执的覆盖范围为准。'), 'unknown-panel')}`;
 }
@@ -529,6 +540,30 @@ function renderBlindspotList(list) {
   });
   list = unique;
   const content = list.length ? `<div class="blindspot-list">${list.map((b) => `<article class="blindspot-row"><span class="blindspot-marker" aria-hidden="true">?</span><div><strong>${esc(wallLabel(b.wall))} · ${esc(CN.blindspot[b.type] || '未知')}</strong><p>${esc(b.reason || '原因未提供')}</p></div><span class="state-badge" data-state="unknown"><span class="state-symbol" aria-hidden="true"></span>证据不足</span></article>`).join('')}</div>` : emptyState('没有登记盲区', '没有登记不代表没有未知；请查看采集通道状态与回执。');
+  return `<section class="blindspot-section" data-blindspot>${content}</section>`;
+}
+/* BlindspotInquiry：把静默原因规范化为 reason / impact / next_probe / evidence_state。
+   数据只来自 /api/answer 的 card.blindspot_inquiries（与 CLI --answer 同一构建器），
+   首屏以可展开证据段呈现，零信号不会被写成守住。 */
+function renderInquiryList(list) {
+  const rows = safeArray(list);
+  if (!rows.length) return emptyState('没有盲区问询', '没有问询不代表全部覆盖；请对照通道自检与当前回执。');
+  const content = rows.map(inquiry => {
+    const reason = text(inquiry.reason);
+    const state = text(inquiry.evidence_state);
+    const reasonLabel = CardUI.inquiryLabel[reason] || reason || '未知原因';
+    const reasonSymbol = CardUI.inquirySymbol[reason] || '·';
+    const stateLabel = CardUI.evidenceStateLabel[state] || state || '未知证据状态';
+    const stateSymbol = CardUI.evidenceStateSymbol[state] || '?';
+    const collector = hasValue(inquiry.collector) ? ` · <code>${esc(inquiry.collector)}</code>` : '';
+    return `<details class="inquiry-item" data-blindspot-inquiry data-reason="${esc(reason)}" data-evidence-state="${esc(state)}">
+      <summary><span class="inquiry-title"><strong>${esc(wallLabel(inquiry.wall))}</strong> · <span class="inquiry-reason">${esc(reasonSymbol)} ${esc(inquiry.reason)} · ${esc(reasonLabel)}</span>${collector}</span><span class="inquiry-state" data-state="${esc(state)}"><span class="state-symbol" aria-hidden="true"></span>${esc(stateSymbol)} ${esc(stateLabel)}<code>${esc(state)}</code></span></summary>
+      <div class="inquiry-body">
+        <p class="inquiry-field"><span>影响</span><span class="inquiry-impact">${esc(inquiry.impact || '影响未提供')}</span></p>
+        <p class="inquiry-field"><span>下一步探测</span><span class="inquiry-next">${esc(inquiry.next_probe || '下一步探测未提供')}</span></p>
+      </div>
+    </details>`;
+  }).join('');
   return `<section class="blindspot-section" data-blindspot>${content}</section>`;
 }
 function renderEvidenceList(list) { return `<div class="evidence-list">${list.map(item => evidenceLine(item)).join('')}</div>`; }
@@ -652,7 +687,7 @@ function applyTheme(theme) {
   const selected = theme === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = selected;
   $$('#theme-picker [data-theme]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.theme === selected)));
-  try { localStorage.setItem('atfield.theme', selected); } catch (e) {}
+  try { localStorage.setItem('atfield.glass.theme', selected); } catch (e) {}
 }
 async function loadVersion() {
   try {
@@ -674,7 +709,7 @@ async function loadData(announceRefresh = false) {
   const strengthChip = $('#strength-chip');
   if (strengthChip) {
     strengthChip.textContent = st.total ? `检测强度 ${st.available}/${st.total} 通道` : '检测强度 未读';
-    // 状态色只用于「未知」这一处（虚线）；全部可用时回落到灰阶，不跟翅膀抢彩色焦点。
+    // 状态色只用于「未知」这一处（虚线）；全部可用时回落到中性 token，不抢强调色。
     strengthChip.className = st.total && st.available === st.total ? 'chip' : 'chip chip--unknown';
   }
   renderView(S.view);
@@ -694,7 +729,7 @@ async function loadMe() {
 }
 function initTheme() {
   let theme = 'dark';
-  try { const saved = localStorage.getItem('atfield.theme'); if (saved === 'light' || saved === 'dark') theme = saved; } catch (e) {}
+  try { const saved = localStorage.getItem('atfield.glass.theme'); if (saved === 'light' || saved === 'dark') theme = saved; } catch (e) {}
   applyTheme(theme);
 }
 const loginForm = $('#login-form');

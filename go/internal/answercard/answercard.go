@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Kur1sulab/atfield/go/internal/blindspot"
 	"github.com/Kur1sulab/atfield/go/internal/model"
 )
 
@@ -67,17 +68,18 @@ type Input struct {
 
 // Card is both the JSON representation and the source for the Markdown receipt.
 type Card struct {
-	InquiryID       string            `json:"inquiry_id"`
-	Host            string            `json:"host"`
-	Platform        string            `json:"platform,omitempty"`
-	GeneratedAt     time.Time         `json:"generated_at"`
-	Conclusion      Conclusion        `json:"conclusion"`
-	Sentence        string            `json:"sentence"`
-	Walls           []Wall            `json:"walls"`
-	Evidence        []Evidence        `json:"evidence"`
-	EvidenceSummary EvidenceSummary   `json:"evidence_summary"`
-	Blindspots      []model.Blindspot `json:"blindspots"`
-	NextSteps       []string          `json:"next_steps"`
+	InquiryID          string                       `json:"inquiry_id"`
+	Host               string                       `json:"host"`
+	Platform           string                       `json:"platform,omitempty"`
+	GeneratedAt        time.Time                    `json:"generated_at"`
+	Conclusion         Conclusion                   `json:"conclusion"`
+	Sentence           string                       `json:"sentence"`
+	Walls              []Wall                       `json:"walls"`
+	Evidence           []Evidence                   `json:"evidence"`
+	EvidenceSummary    EvidenceSummary              `json:"evidence_summary"`
+	Blindspots         []model.Blindspot            `json:"blindspots"`
+	BlindspotInquiries []blindspot.BlindspotInquiry `json:"blindspot_inquiries"`
+	NextSteps          []string                     `json:"next_steps"`
 }
 
 var sensitiveAssignment = regexp.MustCompile(`(?i)(password|passwd|token|secret|api[_-]?key|authorization|cookie|credential)(\s*[:=]\s*)[^\s,;]+`)
@@ -140,13 +142,14 @@ func Build(in Input) Card {
 		in.Host = "本机"
 	}
 	card := Card{
-		InquiryID:   fmt.Sprintf("inquiry-%d", in.GeneratedAt.UnixNano()),
-		Host:        SafeText(in.Host),
-		Platform:    SafeText(in.Platform),
-		GeneratedAt: in.GeneratedAt,
-		Walls:       make([]Wall, 0, len(wallOrder)),
-		Blindspots:  make([]model.Blindspot, 0, len(wallOrder)),
-		NextSteps:   []string{},
+		InquiryID:          fmt.Sprintf("inquiry-%d", in.GeneratedAt.UnixNano()),
+		Host:               SafeText(in.Host),
+		Platform:           SafeText(in.Platform),
+		GeneratedAt:        in.GeneratedAt,
+		Walls:              make([]Wall, 0, len(wallOrder)),
+		Blindspots:         make([]model.Blindspot, 0, len(wallOrder)),
+		BlindspotInquiries: make([]blindspot.BlindspotInquiry, 0, len(wallOrder)),
+		NextSteps:          []string{},
 	}
 
 	collectors := make(map[string]CollectorObservation, len(in.Collectors))
@@ -192,10 +195,9 @@ func Build(in Input) Card {
 	breached, uncertain := false, false
 	for _, wall := range wallOrder {
 		basis := strongestByWall[wall]
-		blind := coverageBlindspot(wall, requiredCollectors[wall], collectors)
-		for _, b := range blind {
-			card.Blindspots = append(card.Blindspots, b)
-		}
+		blind, inquiries := coverageGaps(wall, requiredCollectors[wall], collectors)
+		card.Blindspots = append(card.Blindspots, blind...)
+		card.BlindspotInquiries = append(card.BlindspotInquiries, inquiries...)
 
 		state := model.WallStateSilent
 		reason := "没有足够观测证明该墙守住"
@@ -219,6 +221,7 @@ func Build(in Input) Card {
 			state = model.WallStateSilent
 			reason = "采集器已运行但当前窗口零信号；零信号只说明没看见，不等于守住"
 			uncertain = true
+			card.BlindspotInquiries = append(card.BlindspotInquiries, blindspot.Unchanged(wall))
 		}
 		card.Walls = append(card.Walls, Wall{Kind: wall, State: state, Reason: reason})
 	}
@@ -244,44 +247,64 @@ func Build(in Input) Card {
 	return card
 }
 
-func coverageBlindspot(wall model.WallKind, names []string, collectors map[string]CollectorObservation) []model.Blindspot {
+func coverageGaps(wall model.WallKind, names []string, collectors map[string]CollectorObservation) ([]model.Blindspot, []blindspot.BlindspotInquiry) {
 	var out []model.Blindspot
+	var inquiries []blindspot.BlindspotInquiry
 	seen := map[string]bool{}
+	seenInquiry := map[string]bool{}
+	appendInquiry := func(inq blindspot.BlindspotInquiry) {
+		inq.Detail = SafeText(inq.Detail)
+		inq.Impact = SafeText(inq.Impact)
+		inq.NextProbe = SafeText(inq.NextProbe)
+		inq.Collector = SafeText(inq.Collector)
+		key := string(inq.Wall) + "|" + string(inq.Reason) + "|" + inq.Collector
+		if seenInquiry[key] {
+			return
+		}
+		seenInquiry[key] = true
+		inquiries = append(inquiries, inq)
+	}
 	for _, name := range names {
-		c, ok := collectors[name]
-		if !ok {
+		appendGap := func(present bool, observed blindspot.Collector, fallback string) {
+			inq := blindspot.ForCollector(wall, name, present, observed)
+			if inq.Detail == "" {
+				inq.Detail = fallback
+			}
+			legacyType := blindspot.LegacyType(inq.Reason)
+			if legacyType == "" {
+				return
+			}
 			appendBlindspot(&out, seen, model.Blindspot{
-				Type:   model.BlindspotCollectionUncovered,
-				Reason: fmt.Sprintf("覆盖该墙的采集通道 %s 未登记", name),
+				Type:   legacyType,
+				Reason: inq.Detail,
 				Wall:   wall,
 			})
+			appendInquiry(inq)
+		}
+		c, ok := collectors[name]
+		if !ok {
+			appendGap(false, blindspot.Collector{Name: name}, fmt.Sprintf("覆盖该墙的采集通道 %s 未登记", name))
 			continue
 		}
+		observed := blindspot.Collector{
+			Name: c.Name, Probed: c.Probed, Available: c.Available,
+			Runs: c.Runs, Errors: c.Errors, Reason: c.Reason,
+		}
 		if !c.Available {
-			typ := model.BlindspotCollectionUncovered
-			if permissionReason(c.Reason) {
-				typ = model.BlindspotPermissionInsufficient
+			if observed.Reason == "" {
+				observed.Reason = fmt.Sprintf("采集通道 %s 当前不可用", name)
 			}
-			reason := c.Reason
-			if reason == "" {
-				reason = fmt.Sprintf("采集通道 %s 当前不可用", name)
-			}
-			appendBlindspot(&out, seen, model.Blindspot{Type: typ, Reason: reason, Wall: wall})
+			appendGap(true, observed, observed.Reason)
 			continue
 		}
 		if !c.Probed || c.Runs == 0 || c.Errors > 0 {
-			reason := c.Reason
-			if reason == "" {
-				reason = fmt.Sprintf("采集通道 %s 在当前窗口未形成完整观测", name)
+			if observed.Reason == "" {
+				observed.Reason = fmt.Sprintf("采集通道 %s 在当前窗口未形成完整观测", name)
 			}
-			appendBlindspot(&out, seen, model.Blindspot{
-				Type:   model.BlindspotObservationIncomplete,
-				Reason: reason,
-				Wall:   wall,
-			})
+			appendGap(true, observed, observed.Reason)
 		}
 	}
-	return out
+	return out, inquiries
 }
 
 func appendBlindspot(out *[]model.Blindspot, seen map[string]bool, b model.Blindspot) {
@@ -292,16 +315,6 @@ func appendBlindspot(out *[]model.Blindspot, seen map[string]bool, b model.Blind
 	}
 	seen[key] = true
 	*out = append(*out, b)
-}
-
-func permissionReason(s string) bool {
-	s = strings.ToLower(s)
-	for _, part := range []string{"permission", "权限", "root", "privileged", "disk access", "授权", "not permitted"} {
-		if strings.Contains(s, part) {
-			return true
-		}
-	}
-	return false
 }
 
 func traceRole(severity, kind string) evidenceRole {
@@ -422,7 +435,7 @@ func evidenceFromFinding(finding model.Finding, wall model.WallKind, source mode
 	}
 	if row.SourceFile == "" {
 		if v, ok := finding.Subject["source_file"].(string); ok {
-		row.SourceFile = SafeText(v)
+			row.SourceFile = SafeText(v)
 		}
 	}
 	if row.SourceLine <= 0 {
@@ -437,19 +450,13 @@ func evidenceFromFinding(finding model.Finding, wall model.WallKind, source mode
 }
 
 func nextSteps(card Card) []string {
-	steps := make([]string, 0, len(card.Blindspots)+2)
+	steps := make([]string, 0, len(card.BlindspotInquiries)+2)
 	seen := map[string]bool{}
-	for _, b := range card.Blindspots {
-		var step string
-		switch b.Type {
-		case model.BlindspotPermissionInsufficient:
-			step = fmt.Sprintf("检查%s的只读采集权限后重新运行答题卡", WallLabel(b.Wall))
-		case model.BlindspotCollectionUncovered:
-			step = fmt.Sprintf("启用或补齐覆盖%s的采集通道后重新运行答题卡", WallLabel(b.Wall))
-		default:
-			step = fmt.Sprintf("补齐%s的观测窗口后重新运行答题卡", WallLabel(b.Wall))
-		}
-		if !seen[step] {
+	// 下一步探测文字直接来自同一批 BlindspotInquiry.NextProbe，
+	// 这样 JSON / Markdown / CLI 的 next_probe 与「下一步」不会各说各话。
+	for _, inquiry := range card.BlindspotInquiries {
+		step := SafeText(inquiry.NextProbe)
+		if step != "" && !seen[step] {
 			seen[step] = true
 			steps = append(steps, step)
 		}
@@ -553,10 +560,26 @@ func (c Card) Markdown() string {
 	}
 	b.WriteString("\n<section data-blindspot>\n\n## 未知\n\n")
 	if len(c.Blindspots) == 0 {
-		b.WriteString("- 本次运行未登记盲区。\n")
+		if len(c.BlindspotInquiries) == 0 {
+			b.WriteString("- 本次运行未登记盲区。\n")
+		} else {
+			b.WriteString("- 本次运行没有登记采集缺口；静默原因与下一步探测见下方问询。\n")
+		}
 	} else {
 		for _, blindspot := range c.Blindspots {
 			fmt.Fprintf(&b, "- **%s** · %s · %s\n", WallLabel(blindspot.Wall), BlindspotTypeLabel(blindspot.Type), SafeText(blindspot.Reason))
+		}
+	}
+	if len(c.BlindspotInquiries) > 0 {
+		b.WriteString("\n盲区问询（BlindspotInquiry）：\n\n")
+		for _, inquiry := range c.BlindspotInquiries {
+			fmt.Fprintf(&b, "- **%s** · 原因 `%s` · 证据状态 `%s`", WallLabel(inquiry.Wall), inquiry.Reason, inquiry.EvidenceState)
+			if inquiry.Collector != "" {
+				fmt.Fprintf(&b, " · 通道 `%s`", SafeText(inquiry.Collector))
+			}
+			b.WriteByte('\n')
+			fmt.Fprintf(&b, "  - 影响：%s\n", SafeText(inquiry.Impact))
+			fmt.Fprintf(&b, "  - 下一步探测：%s\n", SafeText(inquiry.NextProbe))
 		}
 	}
 	b.WriteString("\n</section>\n\n## 下一步\n\n")

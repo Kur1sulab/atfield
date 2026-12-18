@@ -32,7 +32,7 @@ func TestAnswerCardEndpoint(t *testing.T) {
 	}
 	for _, key := range []string{
 		"inquiry_id", "host", "generated_at", "conclusion", "sentence",
-		"walls", "evidence", "evidence_summary", "blindspots", "next_steps",
+		"walls", "evidence", "evidence_summary", "blindspots", "blindspot_inquiries", "next_steps",
 	} {
 		if _, exists := card[key]; !exists {
 			t.Fatalf("答复卡缺少字段 %q；card=%v", key, card)
@@ -78,6 +78,11 @@ func TestReportMarkdownEndpointIsAttachment(t *testing.T) {
 	}
 	if strings.Contains(text, "password=") || strings.Contains(text, "Bearer ") {
 		t.Fatalf("导出的卡里出现了凭据形状的串：%q", firstN(text, 200))
+	}
+	for _, want := range []string{"盲区问询", "`collection_missing`", "影响：", "下一步探测：", "`missing`"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("Markdown 缺少盲区问询字段 %q；前 600 字节：%q", want, firstN(text, 600))
+		}
 	}
 }
 

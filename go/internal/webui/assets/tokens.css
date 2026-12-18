@@ -1,83 +1,80 @@
-/* 心之壁 · tokens.css —— 品牌语言 v2（见 ../BRAND-LANGUAGE.md）
-   ----------------------------------------------------------------------------
-   取色：logo-full.png（3200×2000，完整标志）逐像素直方图。
-     纸底 #0B0D12（48.2%）· 蓝块 #1E05E6（3.1%）· 蓝版核心 #0500E6（1.2%）
-     绿版叠黑 #3A6D0D（1.1%）· 红版叠黑 #6C080D（0.8%）· 重叠金 #8B6A09（0.5%）
-   纪律：颜色只在本文件；红/绿只用于套色与状态；每屏一个彩色焦点（字标）。
-   线一律 1px，圆角只有 2px / 4px 两档。 */
+/* 心之壁 AT Field · Apple Glass tokens（restrained readability）
+   ----------------------------------------------------------------
+   唯一视觉语言：Apple Glass（dark 默认，light 可选）。
+   变量名映射到五产品共用的框架无关契约；组件 CSS 只读 token，不写散落色值。
+   克制：纯底无渐变、无发光阴影、半透明面板 + backdrop-filter: blur(var(--glass-blur))，
+   面板不透明度提高、模糊收敛；1px 细描边，去重装饰；正文与小字在真实叠层上
+   都保持 >= 4.5:1。语义色只用于点、数字、1px 边和短标签。 */
 
 :root {
-  /* 纸与版 */
-  --surface-0: #0B0D12;
-  --surface-1: #11141B;
-  --surface-2: #171B24;
-  --ink: #F2F2F2;
-  --ink-2: #A8B0BE;
-  --ink-3: #7C8496;
-  --line: rgba(242, 242, 242, .12);
-  --line-strong: rgba(242, 242, 242, .28);
-  --on-blue: #F2F2F2;
-  --selection: rgba(0, 0, 242, .35);
+  color-scheme: dark;
 
-  /* 三块版 */
-  --wing-blue: #0000F2;   /* 蓝版原色（核心取样 #0500E6） */
-  --blue-mass: #1E05E6;   /* 蓝块大面积读值 */
-  --fringe-green: #79F200;/* 绿版 */
-  --fringe-red: #F20000;  /* 红版 */
-  --green-ink: #3A6D0D;   /* 绿版叠在纸上：1px 线用，不刺眼 */
-  --red-ink: #6C080D;     /* 红版叠在纸上 */
-  --overprint: #8B6A09;   /* 绿红重叠的油墨色（只在登记，不做装饰面） */
+  /* 固定色表 · dark（面板不再是低不透明黑玻璃） */
+  --glass-bg: #0E1116;
+  --glass-panel: rgba(24,28,36,.90);
+  --glass-panel-strong: rgba(31,36,46,.96);
+  --glass-panel-solid: #1A1F29;
+  --glass-line: rgba(242,244,248,.16);
+  --glass-line-strong: rgba(242,244,248,.30);
+  --glass-text: #F2F4F8;
+  --glass-muted: #B4BCC8;
+  --glass-faint: #9AA3B2;
+  --glass-accent: #5AA9FF;
+  --glass-accent-hover: #8BC4FF;
+  --glass-accent-ink: #0E1116;
+  --glass-inverse-text: #FFFFFF;
 
-  /* 形状：方头刀口，只有两档 */
-  --r-1: 2px;
-  --r-2: 4px;
-  --hair: 1px;
+  /* 语义色：小面积状态 */
+  --glass-ok: #3FB950;
+  --glass-warn: #D29922;
+  --glass-danger: #FF7B72;
+  --glass-highlight: rgba(255,255,255,.04);
+  --glass-selection: rgba(90,169,255,.28);
 
-  /* 密度 */
-  --gutter: 24px;
-  --pad-tight: 16px;
-  --pad: 20px;
-  --row: 34px;
-  --row-head: 28px;
+  /* 结构 token（与颜色分离） */
+  --glass-radius-panel: 16px;
+  --glass-radius-control: 10px;
+  --glass-radius-tag: 8px;
+  --glass-blur: 12px;
+  --glass-line-width: 1px;
 
-  /* 动：全站唯一一处（字标套色 1px→2px / 600ms） */
-  --dur-settle: .6s;
-  --ease-settle: cubic-bezier(.2, .8, .2, 1);
-  --brand-shift: 1px;
+  /* 桌面信息密度：克制留白，一屏能读更多 */
+  --sidebar-width: 224px;
+  --content-max: 1440px;
+  --detail-width: 380px;
+  --gutter-side: 22px;
+  --topbar-h: 52px;
+  --pad-tight: 12px;
+  --pad: 16px;
+  --row: 30px;
+  --row-head: 26px;
 
-  /* 刻线：1px 线 / 6–8px 间距，方头端点。
-     §08 只允许三处：空态（--etch-h）、分隔（不用纹理，用 1px 实线）、侧栏留白（--etch-v）。 */
-  --etch-h: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Cpath d='M0 5.5h6' stroke='%23F2F2F2' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
-  --etch-v: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M7.5 0v8' stroke='%23F2F2F2' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
-
-  --font-body: -apple-system, "Helvetica Neue", system-ui, "PingFang SC", sans-serif;
-  --font-mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
 }
 
-/* 浅色档：纸本，不是深色档反相（BRAND-LANGUAGE.md §09）。
-   纸 #f6f4ef / 墨 #12141a / 线 rgba(18,20,26,.16)；
-   纸上主蓝加深为 #1e05e6，刻线回到黑色 7% 着墨。 */
+/* 固定色表 · light：纸白底、实体浅玻璃、墨色文本；结构 token 不变。 */
 :root[data-theme="light"] {
   color-scheme: light;
+  --glass-bg: #F6F7F9;
+  --glass-panel: rgba(255,255,255,.86);
+  --glass-panel-strong: rgba(255,255,255,.95);
+  --glass-panel-solid: #FFFFFF;
+  --glass-line: rgba(17,24,39,.18);
+  --glass-line-strong: rgba(17,24,39,.34);
+  --glass-text: #111827;
+  --glass-muted: #3F4A5A;
+  --glass-faint: #55606E;
+  --glass-accent: #0B5CCC;
+  --glass-accent-hover: #08479D;
+  --glass-accent-ink: #FFFFFF;
+  --glass-inverse-text: #FFFFFF;
 
-  /* 纸与版：面板与页面同纸，需要抬层时只用近纸白 */
-  --surface-0: #f6f4ef;
-  --surface-1: #f6f4ef;
-  --surface-2: #fbfaf7;
-  --ink: #12141a;
-  --ink-2: #4a4f58;
-  --ink-3: #626870; /* 纸本参考 #6d737c 在暖纸上不足 4.5:1。 */
-  --line: rgba(18, 20, 26, .16);
-  --line-strong: rgba(18, 20, 26, .32);
-  --on-blue: #f6f4ef;
-  --selection: rgba(30, 5, 230, .22);
-
-  /* 纸上套色：暗版色相保留，multiply + .22 由品牌字标规则接管 */
-  --wing-blue: #1e05e6;
-  --fringe-green: var(--green-ink);
-  --fringe-red: var(--red-ink);
-
-  /* 黑刻线 7%：只用于空态/侧栏留白；分隔仍是 1px 实线 */
-  --etch-h: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6'%3E%3Cpath d='M0 5.5h6' stroke='%2312141a' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
-  --etch-v: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M7.5 0v8' stroke='%2312141a' stroke-opacity='.07' stroke-width='1'/%3E%3C/svg%3E");
+  --glass-ok: #1A7F37;
+  --glass-warn: #8A6100;
+  --glass-danger: #B42318;
+  --glass-highlight: rgba(255,255,255,.45);
+  --glass-selection: rgba(11,92,204,.20);
 }

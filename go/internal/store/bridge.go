@@ -41,8 +41,15 @@ type CollectorStatus struct {
 // NoteCollector 是按次累加。两者混用会让计数翻倍——这个错在单测里不明显，
 // 但面板上会立刻显形。
 func (s *Store) SaveCollectorStatus(rows []CollectorStatus) {
+	// 快照与落盘整段串行：多个采集器 goroutine 同时 flush 时，
+	//   - 固定临时文件会被并发截断（半个 JSON / 空文件）——writeFileAtomic
+	//     已改为唯一临时名；
+	//   - 不串行的话，先取的旧快照可能后落盘，把新的 probe 失败原因盖回空值。
+	// 锁序：collectorsMu → mu（见 Store 字段注释），不与其它锁嵌套。
+	s.collectorsMu.Lock()
+	defer s.collectorsMu.Unlock()
+
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, r := range rows {
 		s.meta.Collectors[r.Name] = CollectorStat{
 			Runs:      r.Runs,
@@ -52,6 +59,16 @@ func (s *Store) SaveCollectorStatus(rows []CollectorStatus) {
 			LastError: r.LastError,
 			OkSince:   r.OkSince,
 		}
+	}
+	var payload []byte
+	if !s.cfg.MemoryOnly && !s.cfg.ReadOnly && !s.closed && s.collectorsPt != "" {
+		payload = mustJSON(s.meta.Collectors)
+	}
+	s.mu.Unlock()
+	if payload != nil {
+		// 健康状态快照是只读答复卡的输入；写失败不打断采集主循环，
+		// 下次 flush 会再覆盖写。
+		_ = writeFileAtomic(s.collectorsPt, payload)
 	}
 }
 

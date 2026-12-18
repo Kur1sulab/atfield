@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>心之壁 · 事件态势</title>
+  <title>心之壁 AT Field · 答复卡</title>
   <script>
     (function () {
       var theme = 'dark';
       try {
-        var saved = localStorage.getItem('atfield.theme');
+        var saved = localStorage.getItem('atfield.glass.theme');
         if (saved === 'light' || saved === 'dark') theme = saved;
-        localStorage.setItem('atfield.theme', theme);
+        localStorage.setItem('atfield.glass.theme', theme);
       } catch (e) {}
       document.documentElement.dataset.theme = theme;
     }());
@@ -23,9 +23,8 @@
   <a class="skip-link" href="#main">跳到主要内容</a>
   <div class="login" id="login" hidden>
     <section class="login-card" aria-labelledby="login-title">
-      <span class="brand-word brand-word--zh brand-word--login" data-word="心之壁">心之壁</span>
-      <span class="brand-rule" aria-hidden="true"></span>
-      <p class="eyebrow">心之壁 / 本机事件态势</p>
+      <span class="brand-word">心之壁</span>
+      <p class="eyebrow">心之壁 / AT FIELD · 本机事件态势</p>
       <h1 id="login-title">需要已有会话</h1>
       <p class="login-error" id="login-err" role="alert"></p>
       <p class="login-note" id="login-hint">Go Web UI 当前只提供会话读取接口；本入口不收集口令，也不伪造登录提交。请使用既有会话后重新读取。</p>
@@ -36,9 +35,8 @@
   <div class="shell">
     <aside class="sidebar" aria-label="主导航">
       <div class="brand">
-        <span class="brand-word brand-word--zh" data-word="心之壁" title="心之壁 / AT Field">心之壁</span>
+        <span class="brand-word" title="心之壁 / AT Field">心之壁</span>
         <small class="brand-sub"><span>AT FIELD</span><span>事件态势</span></small>
-        <span class="brand-rule" aria-hidden="true"></span>
       </div>
       <nav class="nav" id="nav">
         <a class="nav-link active" href="#inquiry" data-view="inquiry">答复卡<span class="nav-index" aria-hidden="true">01</span></a>
@@ -49,7 +47,6 @@
         <div class="nav-divider"></div>
         <a class="nav-link" href="#legacy" data-view="legacy">原有能力</a>
       </nav>
-      <div class="sidebar-etch" aria-hidden="true"></div>
       <div class="sidebar-footer">
         <div class="connection" aria-live="polite"><span class="status-dot" id="connection-dot"></span><span id="connection-text">正在读取来源</span></div>
         <div class="theme-picker" id="theme-picker" role="group" aria-label="主题">
@@ -75,7 +72,7 @@
       </header>
       <div class="live-region" id="live-region" role="status" aria-live="polite" aria-atomic="true"></div>
       <section class="content" id="root" aria-busy="true">
-        <div class="state-panel booting"><span class="progress-line" aria-hidden="true"><i></i></span><h1>正在读取本机证据</h1><p>来源：/api/overview、/api/views、/api/barrier</p></div>
+        <div class="state-panel booting"><span class="progress-line" aria-hidden="true"><i></i></span><h1>正在读取本机证据</h1><p>来源：/api/overview、/api/views、/api/answer</p></div>
       </section>
     </main>
   </div>

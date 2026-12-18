@@ -75,7 +75,7 @@ func contractEndpoints() []apicontract.Endpoint {
 		{ID: "report.md", Method: "GET", Path: "/api/report.md", Markdown: true},
 		{
 			ID: "answer", Method: "GET", Path: "/api/answer",
-			NotComparable: "Python 侧没有 /api/answer（答题卡的 Web 入口是 Go 版新增；Python 的 --answer 只在 CLI）",
+			NotComparable: "Python 侧没有 /api/answer 也没有 --answer CLI；答题卡 Web 入口与答案卡命令都是 Go 版新增，Python 兼容壳未实现该契约",
 		},
 		{
 			ID: "stream", Method: "GET", Path: "/api/stream",

@@ -401,18 +401,25 @@ func scanJSONLRotatedWithSource(path string, fn func(path string, lineNo int, li
 	})
 }
 
-// writeFileAtomic 原子重写一个小文件（工单表）。临时文件 + rename，
-// 断电最多丢这一次写，不会留下半个文件。
+// writeFileAtomic 原子重写一个小文件（工单表 / 采集器健康快照）。
+// 临时文件 + rename，断电最多丢这一次写，不会留下半个文件。
+//
+// 临时文件名必须唯一（CreateTemp）：同一个路径可能被多个 goroutine
+// 并发重写（SaveCollectorStatus 的并发 flush、工单与审计 key 也一样）。
+// 固定 `<path>.tmp` 时两个写者会同时 O_TRUNC 同一个临时文件，互相截断，
+// rename 出来的就是半个 JSON 或空文件；换成唯一名后，各自写各自的临时
+// 文件，最后一次 rename 胜出，读侧永远看到完整文件。
 func writeFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	fh, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	fh, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
-		return fmt.Errorf("store: 建临时文件 %s: %w", tmp, err)
+		return fmt.Errorf("store: 建临时文件 %s: %w", path, err)
 	}
+	tmp := fh.Name()
+	// CreateTemp 建出来就是 0600，符合本包「数据文件只给属主」的口径。
 	if _, err := fh.Write(data); err != nil {
 		fh.Close()
 		os.Remove(tmp)
