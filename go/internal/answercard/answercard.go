@@ -13,6 +13,7 @@ import (
 
 	"github.com/Kur1sulab/atfield/go/internal/blindspot"
 	"github.com/Kur1sulab/atfield/go/internal/model"
+	"github.com/Kur1sulab/atfield/go/internal/store"
 )
 
 // Conclusion is the only conclusion vocabulary exposed by the receipt.
@@ -64,6 +65,9 @@ type Input struct {
 	Collectors  []CollectorObservation
 	Events      []model.Event
 	Findings    []*model.Finding
+	// SnapshotPersistence 健康快照（collectors.json）的落盘状态（只读诊断）。
+	// nil 表示当前来源没有落盘尝试（--now 现场卡 / 只读回放）。
+	SnapshotPersistence *store.SnapshotPersistence
 }
 
 // Card is both the JSON representation and the source for the Markdown receipt.
@@ -80,6 +84,9 @@ type Card struct {
 	Blindspots         []model.Blindspot            `json:"blindspots"`
 	BlindspotInquiries []blindspot.BlindspotInquiry `json:"blindspot_inquiries"`
 	NextSteps          []string                     `json:"next_steps"`
+	// SnapshotPersistence 是加性诊断字段：健康快照写盘失败时可在 JSON 与
+	// Markdown 里观察，成功写入后 last_error 清除。不影响既有字段与盲区语义。
+	SnapshotPersistence *store.SnapshotPersistence `json:"snapshot_persistence,omitempty"`
 }
 
 var sensitiveAssignment = regexp.MustCompile(`(?i)(password|passwd|token|secret|api[_-]?key|authorization|cookie|credential)(\s*[:=]\s*)[^\s,;]+`)
@@ -150,6 +157,11 @@ func Build(in Input) Card {
 		Blindspots:         make([]model.Blindspot, 0, len(wallOrder)),
 		BlindspotInquiries: make([]blindspot.BlindspotInquiry, 0, len(wallOrder)),
 		NextSteps:          []string{},
+	}
+	if in.SnapshotPersistence != nil {
+		p := *in.SnapshotPersistence
+		p.LastError = SafeText(p.LastError)
+		card.SnapshotPersistence = &p
 	}
 
 	collectors := make(map[string]CollectorObservation, len(in.Collectors))
@@ -526,8 +538,11 @@ func BlindspotTypeLabel(t model.BlindspotType) string {
 func (c Card) Markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# 心之壁 · 应急答题卡\n\n")
-	fmt.Fprintf(&b, "- 问诊：`%s`\n- 主机：`%s`\n- 生成时间：`%s`\n\n", SafeText(c.InquiryID), SafeText(c.Host), c.GeneratedAt.Format(time.RFC3339))
-	b.WriteString("## 结论\n\n")
+	fmt.Fprintf(&b, "- 问诊：`%s`\n- 主机：`%s`\n- 生成时间：`%s`\n", SafeText(c.InquiryID), SafeText(c.Host), c.GeneratedAt.Format(time.RFC3339))
+	if p := c.SnapshotPersistence; p != nil && (p.LastError != "" || p.LastAttempt > 0 || p.LastSuccess > 0) {
+		fmt.Fprintf(&b, "- 健康快照持久化：%s\n", snapshotPersistenceText(p))
+	}
+	b.WriteString("\n## 结论\n\n")
 	fmt.Fprintf(&b, "**%s**\n\n%s\n\n", c.Conclusion, SafeText(c.Sentence))
 	b.WriteString("### 五堵墙\n\n")
 	for _, wall := range c.Walls {
@@ -596,4 +611,24 @@ func (c Card) WriteMarkdown(w io.Writer) error {
 	}
 	_, err := io.WriteString(w, c.Markdown())
 	return err
+}
+
+// snapshotPersistenceText 把快照持久化状态压成一行诊断文案。
+// 错误文本在 store 侧已脱敏成固定分类，这里再过一遍 SafeText 兜底。
+func snapshotPersistenceText(p *store.SnapshotPersistence) string {
+	if p == nil {
+		return ""
+	}
+	if p.LastError != "" {
+		return fmt.Sprintf("写入失败 — %s（最近尝试 %s；最近成功 %s）；采集通道可用性仍按采集器健康判定",
+			SafeText(p.LastError), snapshotTS(p.LastAttempt), snapshotTS(p.LastSuccess))
+	}
+	return fmt.Sprintf("正常（最近成功 %s）", snapshotTS(p.LastSuccess))
+}
+
+func snapshotTS(ts float64) string {
+	if ts <= 0 {
+		return "尚无"
+	}
+	return time.Unix(int64(ts), 0).Format(time.RFC3339)
 }

@@ -47,7 +47,8 @@ func FromStore(st *store.Store, generatedAt time.Time, host, platform string) Ca
 	for name := range counts {
 		byName[name] = CollectorObservation{Name: name, Probed: true, Available: true, Runs: 1}
 	}
-	if meta := st.Meta(); len(meta.Collectors) > 0 {
+	meta := st.Meta()
+	if len(meta.Collectors) > 0 {
 		for name, stat := range meta.Collectors {
 			if name == "" {
 				continue
@@ -64,14 +65,21 @@ func FromStore(st *store.Store, generatedAt time.Time, host, platform string) Ca
 	for _, name := range names {
 		observations = append(observations, byName[name])
 	}
-	return Build(Input{
+	in := Input{
 		Host:        host,
 		Platform:    platform,
 		GeneratedAt: generatedAt,
 		Collectors:  observations,
 		Events:      events,
 		Findings:    findings,
-	})
+	}
+	// 健康快照落盘状态原样投影（只读诊断）：有尝试或有错误才带上，
+	// 与采集器健康分开，不影响任何通道的 Available/Reason。
+	if p := meta.Persistence; p.LastAttempt > 0 || p.LastSuccess > 0 || p.LastError != "" {
+		pp := p
+		in.SnapshotPersistence = &pp
+	}
+	return Build(in)
 }
 
 // observationFromStat 把 store 的累计健康状态投影成安全观测：
