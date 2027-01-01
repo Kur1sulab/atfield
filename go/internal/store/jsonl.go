@@ -434,7 +434,14 @@ func writeFileAtomic(path string, data []byte) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		// The destination may be a directory, a read-only mount, or otherwise
+		// unavailable. The previous valid file must remain untouched, and the
+		// owned temporary file must not accumulate on every flush retry.
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // ---------------- 小工具 ----------------

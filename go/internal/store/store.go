@@ -91,6 +91,11 @@ type Config struct {
 
 	// PersistMaxMB 单文件轮转阈值（MB）。超过后轮转出 <name>.1 … <name>.5。
 	PersistMaxMB int
+
+	// SnapshotWriter 覆写采集器健康快照（collectors.json）的落盘实现。
+	// 仅用于测试注入受控写失败/恢复；nil 时用 writeFileAtomic（唯一临时名 +
+	// fsync + rename 的原子语义不变）。设置后仍必须遵守「写完整再 rename」。
+	SnapshotWriter func(path string, data []byte) error
 }
 
 // withDefaults 补缺省值。零值 Config 就是「落盘到 ~/.atfield、全部默认容量」。
@@ -131,6 +136,21 @@ type CollectorStat struct {
 	OkSince   float64 `json:"ok_since,omitempty"`
 }
 
+// SnapshotPersistence 健康快照（collectors.json）的持久化状态。
+//
+// 只读诊断，与 CollectorStat.LastError 严格分开：那个是采集器健康
+// （权限不足/超时），这个是「快照文件有没有写成功」。采集通道可用性只由
+// 采集器健康决定，磁盘写失败不得把通道翻成不可用——但写失败本身必须
+// 可见，否则现场拿着过期的 collectors.json 还以为是最新健康状态。
+//
+// LastAttempt 每次真正发起落盘尝试时更新；LastSuccess 仅在写成功时更新；
+// LastError 只存脱敏后的固定分类文案（不含任何路径或凭据），成功写入即清除。
+type SnapshotPersistence struct {
+	LastAttempt float64 `json:"last_attempt,omitempty"`
+	LastSuccess float64 `json:"last_success,omitempty"`
+	LastError   string  `json:"last_error,omitempty"`
+}
+
 // Meta 存储层的累计元信息（态势面板 / 月报直接读它）。
 //
 // 计数语义要看清：这些是「当前实例知道的条数」，不是「历史上发生过的总数」。
@@ -146,6 +166,9 @@ type Meta struct {
 	ActionsTotal   int64                    `json:"actions_total"`
 	MergedTotal    int64                    `json:"merged_total"`
 	Collectors     map[string]CollectorStat `json:"collectors"`
+	// Persistence 健康快照落盘状态（只读诊断；不写进 collectors.json，
+	// 保持该文件仍是 map[name]CollectorStat，兼容只读回放）。
+	Persistence SnapshotPersistence `json:"persistence"`
 }
 
 // Store 线程安全的存储层。
@@ -182,6 +205,8 @@ type Store struct {
 	// 写者可能后完成 rename，用旧快照把刚写进去的 probe 失败原因盖回空值。
 	// 锁序固定 collectorsMu → mu（本字段只在 SaveCollectorStatus 里取）。
 	collectorsMu sync.Mutex
+	// writeSnapshot 健康快照落盘实现；nil 时用 writeFileAtomic。
+	writeSnapshot func(path string, data []byte) error
 
 	audit *AuditLog
 
@@ -201,13 +226,14 @@ func New(cfg Config) (*Store, error) {
 		incidents: ring[model.Incident]{
 			max: cfg.MaxIncidents,
 		},
-		tickets:  ring[Ticket]{max: cfg.MaxTickets},
-		actions:  ring[Action]{max: cfg.MaxActions},
-		findIdx:  map[string]*model.Finding{},
-		dedupIdx: map[string]*model.Finding{},
-		state:    map[string]any{},
-		counters: map[string]int{},
-		now:      time.Now,
+		tickets:       ring[Ticket]{max: cfg.MaxTickets},
+		actions:       ring[Action]{max: cfg.MaxActions},
+		findIdx:       map[string]*model.Finding{},
+		dedupIdx:      map[string]*model.Finding{},
+		state:         map[string]any{},
+		counters:      map[string]int{},
+		now:           time.Now,
+		writeSnapshot: cfg.SnapshotWriter,
 		meta: Meta{
 			StartedAt:  nowTS(),
 			Collectors: map[string]CollectorStat{},

@@ -25,8 +25,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/Kur1sulab/atfield/go/internal/campaign"
 	"github.com/Kur1sulab/atfield/go/internal/detect"
 	"github.com/Kur1sulab/atfield/go/internal/enforcer"
 	"github.com/Kur1sulab/atfield/go/internal/store"
@@ -92,6 +94,13 @@ type Config struct {
 	StartedAt float64
 	// Now 注入时钟（测试固定时间用）。
 	Now func() time.Time
+	// CampaignEvidenceRoot 案件证据 manifest 的只读允许根目录。查询参数
+	// ?manifest= 与 CampaignEvidenceManifest 都只能落在该根内（filepath.Rel
+	// 包含性检查 + 符号链接解析）。空时取 Store.Config().DataDir/campaigns。
+	CampaignEvidenceRoot string
+	// CampaignEvidenceManifest 默认 manifest 路径（相对允许根，或位于允许根
+	// 内的绝对路径）。请求不带 ?manifest= 时使用；空表示必须显式指定。
+	CampaignEvidenceManifest string
 }
 
 // Server HTTP API 服务。持有全部依赖，线程安全（只读依赖 + 存储层自带锁）。
@@ -99,6 +108,10 @@ type Server struct {
 	cfg Config
 	mux *http.ServeMux
 	t0  float64
+
+	// evidenceMu 保护 campaign evidence 适配器状态（每次请求折叠一次刷新）。
+	evidenceMu sync.Mutex
+	evidence   campaign.EvidenceAdapterState
 }
 
 // New 构造 API 服务并注册全部路由。
@@ -166,6 +179,8 @@ func (s *Server) routeSpecs() []routeSpec {
 		// 主体数据
 		{"GET", "/api/overview", s.handleOverview},
 		{"GET", "/api/barrier", s.handleBarrier},
+		// 案件证据只读诊断（Kara manifest）：与采集器健康/快照持久化三个域独立。
+		{"GET", "/api/campaign-evidence", s.handleCampaignEvidence},
 
 		// 答复卡：Web 是入口（2026-12-03 定），所以卡必须能从浏览器直接取。
 		// /api/report.md 沿用 Python 版路径与响应头，老脚本不用改。
